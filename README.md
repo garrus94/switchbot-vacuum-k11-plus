@@ -27,10 +27,10 @@ This is a fork of [`cgfm/switchbot-vacuum`](https://github.com/cgfm/switchbot-va
 
 | Model | Device type | Status |
 |-------|-------------|--------|
-| **Mini Robot Vacuum K11+** | `W1113000` | ✅ Fully supported (this fork) |
-| S10 | `WoSweeperOrigin` | ✅ (from upstream) |
-| K10+ | `WoSweeperMini` | ✅ (from upstream) |
-| K10+ Pro | `WoSweeperMiniPro` | ✅ (from upstream) |
+| **K11+** | `W1113000` | ✅ Built & tested in this fork |
+| S10 | `WoSweeperOrigin` | ⚠️ Inherited from upstream, not tested here |
+| K10+ | `WoSweeperMini` | ⚠️ Inherited from upstream, not tested here |
+| K10+ Pro | `WoSweeperMiniPro` | ⚠️ Inherited from upstream, not tested here |
 
 ---
 
