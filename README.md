@@ -101,7 +101,7 @@ These let you build automations such as *"notify me when the filter drops below 
 
 ---
 
-## Polling intervals
+## Cloud polling intervals
 
 By default the integration polls every **5 seconds while cleaning** and every **60 seconds while docked**. This keeps the map smooth during a run without hammering the cloud the rest of the time. These defaults are tested and safe for continuous use.
 
@@ -113,7 +113,6 @@ By default the integration polls every **5 seconds while cleaning** and every **
 
 - Auto-empty (dust collection) as a button entity
 - Configurable polling intervals (options flow)
-- Colour-coded live path (cleaning vs. travel) during the run
 
 ---
 
