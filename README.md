@@ -1,391 +1,123 @@
-# SwitchBot Vacuum for Home Assistant
+# SwitchBot K11+ — Home Assistant Integration
 
-> **Maintained fork:** This repository is [cgfm/switchbot-vacuum](https://github.com/cgfm/switchbot-vacuum), based on [jaco/switchbot-vacuum](https://github.com/jaco/switchbot-vacuum). Install this fork in HACS to receive this fork's releases. It includes the current-HA battery migration, S10 room-cache/credential repairs, and S10 map/route/position features.
->
-> Version 0.5.0 was tested with Home Assistant 2026.10.4 and Python 3.14. Historical routes are supported; the position marker represents the last received pose during active tasks, not a guaranteed live position while docked. No account data, floorplans, robot identifiers or personal dashboards are included.
+Full Home Assistant support for the **SwitchBot Mini Robot Vacuum K11+**, including the **live map with a real-time, growing cleaning path** — something no other integration currently provides for this model.
 
-Custom [HACS](https://hacs.xyz/) integration for SwitchBot robot vacuums (S10 and compatible models) in Home Assistant.
+This is a fork of [`cgfm/switchbot-vacuum`](https://github.com/cgfm/switchbot-vacuum) that adds the K11+ (`device_type` `W1113000`) and a set of features built specifically for it.
 
-## Why this exists
+> **Why a separate fork?** The K11+ does not run on SwitchBot's own cloud but on the Qihoo 360 / Botslab cloud, and reports a device type and status codes that existing integrations don't recognize. This fork handles those correctly, and adds live-map rendering and maintenance data that the standard integrations don't expose.
 
-The official [SwitchBot Cloud integration](https://www.home-assistant.io/integrations/switchbot_cloud/#vacuums) provides basic vacuum controls. This custom integration uses internal cloud APIs, reverse-engineered from the mobile app, to add room-specific cleaning and automatic room name discovery.
+![SwitchBot K11+ device page in Home Assistant, showing controls, sensors and maintenance diagnostics](images/device-overview.png)
+
+---
 
 ## Features
 
-- **Vacuum entity** with full state reporting (cleaning, docked, paused, returning, idle)
-- **Error detection (S10)** — an error sensor with specific error types and a problem binary sensor for automations. K10+ error reporting is not implemented; see the model support table below.
-- **Room sensor entities** — one per room discovered from the vacuum's map
-- **Room-aware cleaning** — clean specific rooms by name or ID. S10 supports mode, suction, water level, passes, and order; K10+ EU supports vacuum/mop mode, suction, passes, and order. K10+ uses a disposable wipe with no water tank or pump.
-- **Automatic room discovery** — room names are downloaded from the vacuum's cloud map every 24 hours
-- **Multi-device support** — if your account has multiple SwitchBot vacuums, the config flow lets you pick which one to add
-- **Force refresh service** — manually re-download room data and device status on demand
+- 🗺️ **Live map with a real-time cleaning path** — watch the robot's position **and** the path it has driven, updating every few seconds while it cleans. The path grows live as the robot moves, survives pauses, and is replaced by the colour-coded final route once the run ends.
+- 🔁 **Cleaning passes (1× / 2×)** — switch between one and two passes directly from Home Assistant, for *clean all* **and** individual rooms.
+- 🧭 **Room cleaning** — start a clean for specific rooms by name or ID, mapped to Home Assistant areas.
+- ▶️ **Proper pause / resume** — pausing and resuming continues the exact task that was running (a room clean stays a room clean) instead of restarting a whole-house clean.
+- 💨 **Fan speed & cleaning mode** — change suction and mode with instant (optimistic) UI feedback.
+- 🧹 **Maintenance sensors** — remaining life (%) for the **dustbin filter**, the **anti-tangle rubber (main) brush** and the **side brush**, derived from the robot's working-time counters.
+- ⚡ **Dynamic polling** — fast updates while cleaning for a smooth map, relaxed updates while docked to keep cloud load and CPU low, with an immediate "start boost" so fast polling kicks in the moment a clean starts.
+- 🔋 Battery, charging state, error reporting and cleaning statistics.
 
-## Model support
+---
 
-Available features depend on the vacuum model and region.
+## Supported devices
 
-| Capability | S10 | K10+ (EU) |
-|------------|-----|-----------|
-| Account email/password setup and device selection | Supported | Supported; no manual token capture required |
-| Vacuum activity and battery | Supported | Supported |
-| Specific error types and problem detection | Supported | Not implemented; do not rely on these sensors for K10+ fault automations |
-| Room sensors with names from the map | Supported | Supported |
-| `clean_rooms` by name or ID | Supported | Supported |
-| Room command mode and suction overrides | Supported | Vacuum or mop; four suction levels |
-| Water output | Supported | Not applicable: disposable wipe, no water tank or pump |
-| Empty dustbin button | — | Supported while docked |
-| Cleaning mode select | — | Vacuum/mop; selecting a mode does not start cleaning |
-| Room command passes and order | Supported | One or two passes; optional room order |
-| Automatic map refresh every 24 hours | Supported | Supported |
-| Multiple vacuums on one account | Supported | Supported |
-| `force_refresh` for status and rooms | Supported | Supported |
-| `get_last_route` response with the route's points | Supported | Not available |
+| Model | Device type | Status |
+|-------|-------------|--------|
+| **Mini Robot Vacuum K11+** | `W1113000` | ✅ Fully supported (this fork) |
+| S10 | `WoSweeperOrigin` | ✅ (from upstream) |
+| K10+ | `WoSweeperMini` | ✅ (from upstream) |
+| K10+ Pro | `WoSweeperMiniPro` | ✅ (from upstream) |
 
-K10+ room cleaning is currently limited to the EU region. K10+ Pro room cleaning is not supported.
+---
 
-### Tested setup
+## Requirements
 
-K10+ support was tested with a **SwitchBot Mini Robot Vacuum K10+ (EU)** in **Home Assistant Container (Docker) 2026.10.1**. The installation included the battery compatibility patch now integrated in this fork.
+- Home Assistant (recent version)
+- [HACS](https://hacs.xyz/) installed
+- A SwitchBot account with your K11+ already set up in the SwitchBot app
 
-Verified through Home Assistant: email/password login and reauthentication after a password change, room discovery, device status and battery, starting a selected room with one pass, pausing, changing suction from max to quiet, quiet room cleaning, and emptying the dustbin.
+---
 
-Mop mode, two passes, multi-room cleaning order, multiple physical vacuums, and long-running automatic refresh have not yet been verified on hardware. Other K10+ regions and K10+ Pro have not been tested.
+## Installation (via HACS)
 
-## Installation
+1. In Home Assistant, open **HACS**.
+2. Click the three-dot menu (top right) → **Custom repositories**.
+3. Paste this repository's URL and choose category **Integration**:
+   ```
+   https://github.com/garrus94/switchbot-vacuum-k11-plus
+   ```
+4. Click **Add**, then find **SwitchBot Vacuum** in the list and install it.
+5. **Restart Home Assistant.**
 
-### HACS (recommended)
+---
 
-1. Open HACS in Home Assistant
-2. Click the three dots menu → **Custom repositories**
-3. Add `https://github.com/cgfm/switchbot-vacuum` with category **Integration**
-4. Search for "SwitchBot Vacuum" and install
-5. Restart Home Assistant
-
-### Manual
-
-Copy `custom_components/switchbot_vacuum/` to your Home Assistant `config/custom_components/` directory and restart.
+## Setup
 
-## Configuration
+1. Go to **Settings → Devices & Services → Add Integration**.
+2. Search for **SwitchBot Vacuum**.
+3. Enter the **email and password** of your SwitchBot account.
+4. If you have more than one vacuum on the account, pick the K11+ from the list.
 
-1. Go to **Settings → Devices & Services → Add Integration**
-2. Search for **SwitchBot Vacuum**
-3. Enter your SwitchBot account email and password
-4. If multiple vacuums are found, select the one to add
+Your vacuum, its entities and the live map will appear as a new device.
 
-You can add the integration multiple times for multiple vacuums.
+---
 
-If you change your SwitchBot password, open the integration entry menu and select **Reconfigure** to enter the current password. Authentication failures also offer a reauthentication form. Both flows keep the existing device and entities, and check that the same vacuum is still present in the account.
+## Showing the map
 
-## Screenshots
+Add a **Picture Entity** card (or any card that shows an image entity) and point it at the map image entity created by the integration (e.g. `image.switchbot_vacuum_map`).
 
-| Device & room entities | Clean rooms service | Room sensor detail |
-|---|---|---|
-| ![Device entities](screenshots/device-entities.png) | ![Clean rooms service](screenshots/clean-rooms-service.png) | ![Room sensor detail](screenshots/room-sensor-detail.png) |
+While the robot is cleaning you'll see its position and the path it has driven so far, updating live. When the run finishes, the colour-coded final route (green for cleaning, grey for travel) takes over.
 
-## Entities
+![Live map showing the robot's position and the cleaning path it has driven, over a room-coloured floor plan](images/live-map.png)
 
-### Vacuum
+---
 
-The main entity (`vacuum.switchbot_vacuum`) provides:
+## Maintenance sensors
 
-| Feature | Description |
-|---------|-------------|
-| **State** | idle, cleaning, docked, paused, returning |
-| **Battery** | A separate battery sensor on the same device |
-| **Fan speed** | quiet, standard, strong, max |
-| **Start** | Start full cleaning |
-| **Stop / Pause** | Stop or pause current cleaning |
-| **Return to base** | Send vacuum to charging station |
-
-#### Extra attributes
-
-The vacuum entity exposes additional attributes you can use in automations and templates. Water and cleaning-summary attributes below describe S10. K10+ exposes the actual `clean_type` (`sweep` or `mop`), `mopping_pad_installed`, rooms and a default pass count, not the last room command's pass count:
-
-| Attribute | Example | Description |
-|-----------|---------|-------------|
-| `water_level` | `1` | Current water output level (1–3) |
-| `clean_type` | `sweep_mop` | Current mode: `sweep`, `mop`, or `sweep_mop` |
-| `times` | `1` | Number of cleaning passes |
-| `last_clean_area` | `45` | Area cleaned in last session (m²) |
-| `last_clean_time` | `30` | Duration of last session (minutes) |
-| `rooms` | `{"ROOM_013": "Kitchen", ...}` | All known rooms with IDs and names |
-
-**Reading attributes in templates:**
-
-```yaml
-# Get battery level
-{{ states('sensor.your_vacuum_battery') }}  {# Replace with your actual battery entity ID #}
-
-# Get current clean type
-{{ state_attr('vacuum.switchbot_vacuum', 'clean_type') }}
-
-# Get last cleaned area
-{{ state_attr('vacuum.switchbot_vacuum', 'last_clean_area') }} m²
-
-# List all room names
-{% for id, name in state_attr('vacuum.switchbot_vacuum', 'rooms').items() %}
-  {{ name }} ({{ id }})
-{% endfor %}
-```
-
-### Error & problem detection
-
-| Entity | Type | Description |
-|--------|------|-------------|
-| `binary_sensor.*.problem` | Problem | ON when any error is active — simplest automation trigger |
-| `sensor.*.error` | Sensor | Current error type as a string (e.g. `stuck`, `clean_water_tank_empty`) or `none` |
-
-The following mappings apply to S10. K10+ currently supplies a fixed zero error code, so its error/problem entities do not provide reliable fault detection.
-
-The S10 error sensor state is one of:
-
-| State | Error code | Description |
-|-------|-----------|-------------|
-| `none` | 0 | No error |
-| `stuck` | 2000 | Robot is stuck |
-| `wheel_stuck` | 2001 | Wheel stuck or suspended |
-| `side_brush_stuck` | 2002 | Side brush tangled |
-| `main_brush_stuck` | 2003 | Main brush/roller tangled |
-| `bumper_stuck` | 2004 | Bumper stuck — check for debris |
-| `dust_bin_missing` | 2005 | Dust bin not installed |
-| `filter_clogged` | 2006 | Filter needs cleaning |
-| `cliff_sensor_error` | 2007 | Cliff/drop sensor error |
-| `low_battery` | 2008 | Battery too low to continue |
-| `charging_error` | 2009 | Cannot charge — check dock contacts |
-| `internal_error` | 2010 | Internal system error |
-| `laser_sensor_error` | 2011 | LDS/laser sensor error |
-| `path_blocked` | 2012 | Navigation error — cannot find path |
-| `clean_water_tank_empty` | 2728 | Clean water tank empty |
-| `dirty_water_tank_full` | 2739 | Dirty water tank full |
-| `dirty_water_tank_removed` | 2740 | Dirty water tank removed |
-| `fault` | — | Work status is fault but no specific error code |
-| `error_XXXX` | XXXX | Unknown code (logged as warning for discovery) |
-
-Both entities expose `error_code` (raw integer) and `error_type`/`error_description` as extra attributes.
-
-### Room sensors
-
-Each room discovered from the vacuum's map gets a sensor entity (e.g. `sensor.kitchen`, `sensor.bedroom`). The sensor value is the room name, and the `room_id` attribute contains the internal ID (S10: e.g. `ROOM_013`; K10+: e.g. `room1`).
-
-```yaml
-# Get room ID for use in clean_rooms service
-{{ state_attr('sensor.kitchen', 'room_id') }}
-```
-
-## Services
-
-### `switchbot_vacuum.clean_rooms`
-
-Clean specific rooms by name or ID. The example and mode/suction/water defaults below apply to S10. For K10+ EU, the same service also accepts `mode` (`sweep` or `mop`) and `fan_level` (1–4), as shown in the K10+ section. Water settings and simultaneous sweep/mop do not apply to this hardware.
-
-```yaml
-service: switchbot_vacuum.clean_rooms
-target:
-  entity_id: vacuum.switchbot_vacuum
-data:
-  rooms:
-    - "Kitchen"
-    - "Bedroom"
-    - "ROOM_003"
-  mode: "mop"
-  fan_level: 2
-  water_level: 2
-  times: 1
-  force_order: true
-```
-
-| Parameter | Required | Default | Values |
-|-----------|----------|---------|--------|
-| `rooms` | yes | — | List of room names or IDs (can mix) |
-| `mode` | no | S10: `sweep_mop`; K10+: current mode | `sweep`, `mop`; `sweep_mop` is S10 only |
-| `fan_level` | no | S10: `1`; K10+: each room's app setting | 1 (quiet), 2 (standard), 3 (strong), 4 (max) |
-| `water_level` | no | S10: `1` | S10 only: 1 (low), 2 (medium), 3 (high); omit for K10+ |
-| `times` | no | `1` | 1 or 2 passes |
-| `force_order` | no | `true` | Clean rooms in the specified order |
-
-### `switchbot_vacuum.force_refresh`
-
-Force an immediate refresh of device status and room data from the vacuum's cloud map.
-
-```yaml
-service: switchbot_vacuum.force_refresh
-target:
-  entity_id: vacuum.switchbot_vacuum
-```
-
-### `switchbot_vacuum.get_last_route`
-
-S10 only. Returns the points of the last completed cleaning route (the one drawn on the map image) as response data, so automations and scripts can use the route itself. The points are not stored in any entity state.
-
-```yaml
-service: switchbot_vacuum.get_last_route
-target:
-  entity_id: vacuum.switchbot_vacuum
-data:
-  max_points: 500   # optional: thin the route evenly, keeping both ends
-response_variable: route
-```
-
-| Response key | Content |
-|--------------|---------|
-| `status` | `available`, or, while no route is loaded, the reason: `no_map`, `unavailable`, `different_map`, `empty` |
-| `map_id`, `route` | The map the route belongs to and the `last_route` metadata of the map entity |
-| `fields` | Names of the values in each point: `x`, `y`, `heading`, `time_offset_ms`, `segment`, `type` |
-| `points` | The points, sorted by `time_offset_ms`. `x` and `y` are in the map frame, in the same length unit as `frame.resolution` (meters on the S10 this was tested with) |
-| `point_count` | Number of points before thinning |
-| `frame` | `origin` (`[x, y, yaw]`), `resolution`, `grid_height` and `pixels_per_cell` of the map |
-
-To place a point on the map image, with `dx = x - origin[0]`, `dy = y - origin[1]` and `yaw = origin[2]`:
-
-```text
-pixel_x = (dx * cos(yaw) + dy * sin(yaw)) / resolution * pixels_per_cell
-pixel_y = (grid_height - 1 - (-dx * sin(yaw) + dy * cos(yaw)) / resolution) * pixels_per_cell
-```
-
-`segment` separates continuous paths and `type` 1 or 2 marks cleaning (other values are travel): group the points by `segment` before connecting them, as the map image does. The names `heading` and `time_offset_ms` follow the live pose format.
-
-The response is keyed by entity, as for every Home Assistant entity action: `route['vacuum.switchbot_vacuum'].points`. It holds every validated point, including jumps the map image does not connect. A route that belongs to another map does not replace the loaded one, so the response always matches the image. A long clean has several thousand points, and Home Assistant stores an action's response in the trace of the script or automation that called it, so set `max_points` there unless every point is needed.
-
-## Automation examples
-
-### Mop the kitchen every day at 10:00
-
-```yaml
-automation:
-  - alias: "Daily kitchen mop"
-    trigger:
-      - platform: time
-        at: "10:00:00"
-    action:
-      - service: switchbot_vacuum.clean_rooms
-        target:
-          entity_id: vacuum.switchbot_vacuum
-        data:
-          rooms:
-            - "Kitchen"
-          mode: "mop"
-          water_level: 2
-```
-
-### Notify when water tank is empty
-
-```yaml
-automation:
-  - alias: "S10 water tank empty"
-    trigger:
-      - platform: state
-        entity_id: sensor.floor_cleaning_robot_s10_error
-        to: "clean_water_tank_empty"
-    action:
-      - service: notify.mobile_app
-        data:
-          title: "SwitchBot S10"
-          message: "Clean water tank is empty — refill to continue cleaning"
-```
-
-### Notify on any problem
-
-```yaml
-automation:
-  - alias: "S10 any problem"
-    trigger:
-      - platform: state
-        entity_id: binary_sensor.floor_cleaning_robot_s10_problem
-        to: "on"
-    action:
-      - service: notify.mobile_app
-        data:
-          title: "SwitchBot S10 problem"
-          message: >
-            Error: {{ state_attr('sensor.floor_cleaning_robot_s10_error', 'error_description') }}
-            (code {{ state_attr('sensor.floor_cleaning_robot_s10_error', 'error_code') }})
-```
-
-### Full clean when everyone leaves
-
-```yaml
-automation:
-  - alias: "Clean when away"
-    trigger:
-      - platform: state
-        entity_id: group.family
-        to: "not_home"
-    action:
-      - service: vacuum.start
-        target:
-          entity_id: vacuum.switchbot_vacuum
-```
-
-## K10+ rooms (EU region)
-
-Room names and numeric IDs are read from the vacuum's current cloud map. Creating cleaning schedules is not required. Use `switchbot_vacuum.force_refresh` to refresh the map and room sensors.
-
-Use the existing `switchbot_vacuum.clean_rooms` service for K10+ room cleaning:
-
-```yaml
-action: switchbot_vacuum.clean_rooms
-target:
-  entity_id: vacuum.switchbot_vacuum
-data:
-  rooms:
-    - "Entry"
-  mode: sweep
-  fan_level: 1
-  times: 1
-  force_order: true
-```
-
-The action accepts room names, numeric IDs as strings, and legacy IDs such as `room1`. It supports one or two passes. Omit `fan_level` to keep each room's app settings, or supply 1–4 to override only the selected rooms for this request. Omit `mode` to keep the current device mode, or choose `sweep` / `mop`. Unknown rooms, `water_level`, and `sweep_mop` are rejected. A failed K10+ room command never falls back to whole-house cleaning.
-
-### K10+ controls
-
-The device also exposes a **Cleaning mode** select (`vacuum`, `mop`) and an **Empty dustbin** button. Entity IDs are generated by Home Assistant and can be found on the device page.
-
-- Install the mop plate with its cleaning sheet before selecting `mop`; remove it before selecting `vacuum`. K10+ cannot vacuum and mop simultaneously. [SwitchBot's hardware guidance](https://support.switch-bot.com/hc/en-us/articles/14215810297879-Can-SwitchBot-Mini-Robot-Vacuum-K10-K10-Pro-K11-K11-Pro-Simultaneously-Vacuum-and-Mop).
-- Changing the select sets the mode without starting cleaning. Pause an active task before changing modes. Room cleaning waits for the new mode to be confirmed before starting.
-- Use the standard `vacuum.set_fan_speed` action with `quiet`, `standard`, `strong`, or `max` to set device suction. Room commands have their own `fan_level` override; when omitted, app room settings are retained.
-- Press **Empty dustbin** while docked to collect dust into the base. The command is sent once and the robot's reply is checked.
-- Mode and mop-plate state are refreshed with each status update. If that read fails, these extra controls become unavailable while basic vacuum status can continue through SwitchBot.
-
-Start requests are never retried automatically. If confirmation times out, check the robot before retrying.
-
-K10+ controls require an internet connection and use an unofficial cloud API, which may change.
-
-## Technical notes
-
-- The integration polls the device every 30 seconds
-- Auth tokens are refreshed automatically every 1.5 hours
-- Room names are refreshed from the cloud map every 24 hours (or on demand via `force_refresh`); room refresh runs as a background task so it never blocks setup
-- For S10, error codes are read from device property 1019 and mapped to descriptive strings; unknown codes are logged as warnings so they can be reported and added
-- Error code mappings were reverse-engineered from the SwitchBot APK's Flutter module (`feature_sweeper`, Qihoo 360 SDK)
-
-## License
-
-MIT
-
-## S10 map, historical route and position
-
-An authenticated `image` entity displays the saved cloud map, room boundaries and the latest completed cleaning task's route. The same device-map unique ID is retained when updating an existing installation; existing entity IDs are therefore preserved. New installations use the generic name **Map**. Select the actual image entity in Home Assistant rather than assuming a fixed entity ID.
-
-- Green route lines are cleaning movements; grey lines are other recorded movements. Segments are kept separate and reports from another map UUID are not overlaid.
-- The blue marker is the stored charging station. It is never used as a substitute for the robot's position.
-- An orange marker and heading show the last received robot pose during an active task, polled at the coordinator's approximately 30-second interval. Unchanged pose reports expire after 60 seconds; the marker is removed and monitoring is closed when the robot becomes idle/docked.
-- A reliable continuously updated position while docked has **not** been demonstrated. Old points remaining in the cloud feed do not establish a fresh position.
-- Map data is refreshed on startup and daily, or with `switchbot_vacuum.force_refresh`. The latest completed cleaning report is checked about once a minute and downloaded only when the task changes. A stopped test task may therefore become the newest historical route.
-- The `rooms` attribute provides pixel-space room outlines. Existing map-card/dashboard configuration can use these outlines; this repository contains no installation-specific room-selection script or dashboard.
-
-SDK initialization, TLS loading, archive parsing and PNG generation run in executor workers. Credentials are requested on demand and never stored in the room cache.
-
-## Fork development and release policy
-
-HACS follows releases from **cgfm/switchbot-vacuum**. Upstream changes are not automatically installed or merged into this fork. Reviewed changes are published as explicit release tags. The focused upstream repair branches remain independent from the fork's map/route extensions.
-
-For the isolated test environment used for 0.5.0:
-
-```sh
-python -m venv .venv
-.venv/bin/pip install homeassistant==2026.10.4 aiobotocore pytest pytest-asyncio
-.venv/bin/python -m pytest -q
-```
-
-Tests use synthetic maps, fake HTTP responses and fake robot services; they do not require a SwitchBot account or initiate cleaning.
+Three diagnostic sensors show how much life each consumable has left:
+
+- **Dustbin Filter Life** (%)
+- **Anti-Tangle Rubber Brush Life** (%) — the main roller brush
+- **Side Brush Life** (%)
+
+These let you build automations such as *"notify me when the filter drops below 10 %"*. The percentages are derived from the robot's working-time counters and assume standard part lifespans; they track the SwitchBot app's values closely but may differ slightly.
+
+---
+
+## Notes & known quirks
+
+- **Error code 6 is normal.** On the K11+, the raw error property sits at a constant `6` even when everything is fine. The integration treats this as *OK*, so you will **not** see a false "Problem" state.
+- **Room sensors** from upstream are disabled on the K11+ (they rely on data the K11+ reports differently). Room cleaning itself works via the room-cleaning service and Home Assistant areas.
+- **Rooms assigned in another integration** (e.g. the official SwitchBot Cloud) don't conflict — this integration reads the room layout from the same cloud map.
+- **Auto-empty / dust collection** is not yet exposed as a control; it's on the roadmap.
+
+---
+
+## Polling intervals
+
+By default the integration polls roughly every **5–10 seconds while cleaning** and every **60 seconds while docked**. This keeps the map smooth during a run without hammering the cloud the rest of the time. These defaults are safe for continuous use.
+
+*(User-configurable intervals via an options flow are planned.)*
+
+---
+
+## Roadmap
+
+- Auto-empty (dust collection) as a button entity
+- Configurable polling intervals (options flow)
+- Colour-coded live path (cleaning vs. travel) during the run
+
+---
+
+## Credits
+
+- Built on top of [`cgfm/switchbot-vacuum`](https://github.com/cgfm/switchbot-vacuum) — thanks to the original author.
+- K11+ support (device type `W1113000`), live cleaning-path rendering, maintenance sensors, pause/resume fix, cleaning-pass selector and dynamic polling added in this fork.
+
+## Disclaimer
+
+This is an unofficial, community-built integration and is not affiliated with or endorsed by SwitchBot. Use at your own risk.
