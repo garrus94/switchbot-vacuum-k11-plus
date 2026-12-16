@@ -10,6 +10,9 @@ This is a fork of [`cgfm/switchbot-vacuum`](https://github.com/cgfm/switchbot-va
 
 ---
 
+## Why this exists
+The official SwitchBot Cloud integration for the K11+ provides only basic vacuum controls. This custom integration uses internal cloud APIs, reverse-engineered from the mobile app, to add many features from the app (see Features). 
+
 ## Features
 
 - 🗺️ **Live map with a real-time cleaning path** — watch the robot's position **and** the path it has driven, updating every few seconds while it cleans. The path grows live as the robot moves, survives pauses, and is replaced by the colour-coded final route once the run ends.
