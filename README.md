@@ -94,6 +94,10 @@ These let you build automations such as *"notify me when the filter drops below 
 - **Room sensors** from upstream are disabled on the K11+ (they rely on data the K11+ reports differently). Room cleaning itself works via the room-cleaning service and Home Assistant areas.
 - **Rooms assigned in another integration** (e.g. the official SwitchBot Cloud) don't conflict — this integration reads the room layout from the same cloud map.
 - **Auto-empty / dust collection** is not yet exposed as a control; it's on the roadmap.
+- **The map must be set as active** ("in use") in the SwitchBot app.
+  If no map is active, the integration can't load rooms, and
+  area/room cleaning won't work (you'll see "No map resource
+  path found" in the log). Whole-house cleaning still works.
 
 ---
 
