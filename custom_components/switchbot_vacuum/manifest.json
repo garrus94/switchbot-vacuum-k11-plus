@@ -1,11 +1,11 @@
 {
   "domain": "switchbot_vacuum",
-  "name": "SwitchBot Vacuum",
-  "version": "0.6.4",
-  "documentation": "https://github.com/cgfm/switchbot-vacuum",
-  "issue_tracker": "https://github.com/cgfm/switchbot-vacuum/issues",
+  "name": "SwitchBot Vacuum K11+",
+  "version": "1.0.0",
+  "documentation": "https://github.com/garrus94/switchbot-vacuum-k11-plus",
+  "issue_tracker": "https://github.com/garrus94/switchbot-vacuum-k11-plus/issues",
   "codeowners": [
-    "@cgfm"
+    "@garrus94"
   ],
   "config_flow": true,
   "iot_class": "cloud_polling",
