@@ -116,6 +116,8 @@ By default the integration polls every **5 seconds while cleaning** and every **
 
 - Auto-empty (dust collection) as a button entity
 - Configurable polling intervals (options flow)
+- Proper filtering so the integration doesn't offer unsupported models
+- More features
 
 ---
 
