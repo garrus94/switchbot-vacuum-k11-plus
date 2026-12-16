@@ -126,4 +126,4 @@ By default the integration polls every **5 seconds while cleaning** and every **
 
 ## Disclaimer
 
-This is an unofficial, community-built integration and is not affiliated with or endorsed by SwitchBot. Use at your own risk. Developed through hands-on testing and reverse-engineering on a real K11+, with AI assistance for coding .
+This is an unofficial, community-built integration and is not affiliated with or endorsed by SwitchBot. Use at your own risk. Developed through hands-on testing and reverse-engineering on a real K11+, with AI assistance for coding.
