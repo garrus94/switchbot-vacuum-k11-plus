@@ -7,12 +7,13 @@ from typing import Any
 import aiohttp
 import voluptuous as vol
 from homeassistant.components.vacuum import (
+    Segment,
     StateVacuumEntity,
     VacuumActivity,
     VacuumEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceResponse, SupportsResponse
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity import DeviceInfo
@@ -20,6 +21,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
+    PROP_CLEAN_MODE,
     CMD_CHANGE_MODE,
     CMD_CLEAN,
     CMD_CONTROL,
@@ -46,14 +48,8 @@ from .const import (
 )
 from .coordinator import SwitchBotS10Coordinator
 from .k10_api import K10ProtocolError
-from .map_data import SCALE as MAP_SCALE
-from .route_data import ROUTE_MAX_POINTS
 
 _LOGGER = logging.getLogger(__name__)
-
-# Field 4 separates continuous paths and field 5 is the path type (see route_data);
-# fields 2 and 3 are named after the live pose format (heading, time offset).
-ROUTE_POINT_FIELDS = ("x", "y", "heading", "time_offset_ms", "segment", "type")
 
 # K10+ native WorkingStatus values -> HA activity
 K10_STATUS_TO_ACTIVITY = {
@@ -96,6 +92,16 @@ S10_STATUS_TO_ACTIVITY = {
 
 FAN_LEVEL_TO_SPEED = {v: k for k, v in FAN_SPEEDS.items()}
 
+BASE_FEATURES = (
+    VacuumEntityFeature.STATE
+    | VacuumEntityFeature.START
+    | VacuumEntityFeature.STOP
+    | VacuumEntityFeature.PAUSE
+    | VacuumEntityFeature.RETURN_HOME
+    | VacuumEntityFeature.FAN_SPEED
+    | VacuumEntityFeature.SEND_COMMAND
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -121,7 +127,7 @@ async def async_setup_entry(
             vol.Optional("water_level"): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=3)
             ),
-            vol.Optional("times", default=1): vol.All(
+            vol.Optional("times"): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=2)
             ),
             vol.Optional("force_order", default=True): bool,
@@ -135,30 +141,12 @@ async def async_setup_entry(
         "async_force_refresh",
     )
 
-    platform.async_register_entity_service(
-        "get_last_route",
-        {
-            vol.Optional("max_points"): vol.All(
-                vol.Coerce(int), vol.Range(min=2, max=ROUTE_MAX_POINTS)
-            ),
-        },
-        "async_get_last_route",
-        supports_response=SupportsResponse.ONLY,
-    )
-
 
 class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuumEntity):
     """SwitchBot Vacuum vacuum entity."""
 
-    _attr_supported_features = (
-        VacuumEntityFeature.STATE
-        | VacuumEntityFeature.START
-        | VacuumEntityFeature.STOP
-        | VacuumEntityFeature.PAUSE
-        | VacuumEntityFeature.RETURN_HOME
-        | VacuumEntityFeature.FAN_SPEED
-        | VacuumEntityFeature.SEND_COMMAND
-    )
+    _attr_supported_features = BASE_FEATURES
+
     def __init__(self, coordinator: SwitchBotS10Coordinator) -> None:
         """Initialize."""
         super().__init__(coordinator)
@@ -168,6 +156,11 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         self._is_k10 = device_type == DEVICE_TYPE_K10
         self._attr_fan_speed_list = K10_FAN_SPEED_LIST if self._is_k10 else FAN_SPEED_LIST
         self._is_k10_pro = device_type == DEVICE_TYPE_K10PRO
+        if not self._is_k10_pro:
+            # Rooms become HA "segments" that users map to areas for vacuum.clean_area.
+            # K10+ Pro has no room protocol (it would clean the whole house).
+            self._attr_supported_features = BASE_FEATURES | VacuumEntityFeature.CLEAN_AREA
+        self._segments_issue_for: tuple[str, ...] | None = None
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.device_mac)},
             name=coordinator.device_name or "SwitchBot Vacuum",
@@ -236,6 +229,14 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
             )
             self._optimistic_update(K10_WORK_STATUS_CLEANING)
         else:
+            # If the robot is paused, resume the existing task (room or whole-house)
+            # instead of starting a brand-new whole-house clean.
+            if self.coordinator.data.get("work_status") == 11:
+                await self.coordinator.async_send_command(CMD_CONTROL, {"0": "resume"})
+                self._optimistic_update(9)  # sweeping
+                self.coordinator.start_fast_poll()
+                await self.coordinator.async_request_refresh()
+                return
             mode = self.coordinator.data.get("clean_mode", {})
             if not isinstance(mode, dict):
                 mode = {}
@@ -252,6 +253,8 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
                 },
             })
             self._optimistic_update(9)  # sweeping
+            self.coordinator.start_fast_poll()
+            await self.coordinator.async_request_refresh()
 
     async def async_stop(self, **kwargs: Any) -> None:
         """Stop cleaning."""
@@ -273,6 +276,10 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
 
     async def async_return_to_base(self, **kwargs: Any) -> None:
         """Return to charging base."""
+        # Already docked/idle: nothing to do (avoid a false "returning" status).
+        if not (self._is_k10 or self._is_k10_pro):
+            if self.coordinator.data.get("work_status") in (2, 3, 16, 17, 18, 20, 21):
+                return
         if self._is_k10 or self._is_k10_pro:
             await self.coordinator.async_send_action("ReturnChargeBase")
             self._optimistic_update(K10_WORK_STATUS_GO_CHARGE)
@@ -290,20 +297,26 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         if self._is_k10_pro:
             level = K10_FAN_SPEEDS.get(fan_speed, 0)
             await self.coordinator.async_send_info({"SuctionPowLevel": level})
-        else:
-            level = FAN_SPEEDS.get(fan_speed, 1)
-            mode = self.coordinator.data.get("clean_mode", {})
-            if not isinstance(mode, dict):
-                mode = {}
-            await self.coordinator.async_send_command(CMD_CHANGE_MODE, {
-                "0": {
-                    "fan_level": level,
-                    "times": mode.get("times", 1),
-                    "type": mode.get("type", "sweep_mop"),
-                    "water_level": mode.get("water_level", 1),
-                },
-            })
-        await self.coordinator.async_request_refresh()
+            await self.coordinator.async_request_refresh()
+            return
+        level = FAN_SPEEDS.get(fan_speed, 1)
+        mode = self.coordinator.data.get("clean_mode", {})
+        if not isinstance(mode, dict):
+            mode = {}
+        await self.coordinator.async_send_command(CMD_CHANGE_MODE, {
+            "0": {
+                "fan_level": level,
+                "times": mode.get("times", 1),
+                "type": mode.get("type", "sweep_mop"),
+                "water_level": mode.get("water_level", 1),
+            },
+        })
+        # Optimistic: reflect the new fan speed immediately in HA
+        new_data = dict(self.coordinator.data)
+        new_mode = dict(new_data.get("clean_mode") or {})
+        new_mode["fan_level"] = level
+        new_data["clean_mode"] = new_mode
+        self.coordinator.async_set_updated_data(new_data)
 
     async def async_send_command(
         self, command: str, params: dict[str, Any] | list[Any] | None = None, **kwargs: Any
@@ -320,10 +333,15 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         mode: str | None = None,
         fan_level: int | None = None,
         water_level: int | None = None,
-        times: int = 1,
+        times: int | None = None,
         force_order: bool = True,
     ) -> None:
         """Clean specific rooms. Accepts room IDs or names."""
+        clean_mode = (
+            await self.coordinator.async_get_properties([PROP_CLEAN_MODE])
+        ).get(PROP_CLEAN_MODE) or {}
+        if times is None:
+            times = int(clean_mode.get("times", 1))
         if self._is_k10:
             if water_level is not None or mode not in (None, "sweep", "mop"):
                 raise HomeAssistantError(
@@ -353,11 +371,17 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
             await self.coordinator.async_send_action("StartDefaultClean", {"CleanTimes": times})
             self._optimistic_update(K10_WORK_STATUS_CLEANING)
         else:
+            if mode is None:
+                mode = clean_mode.get("type", "sweep")
+            if fan_level is None:
+                fan_level = int(clean_mode.get("fan_level", 1))
+            if water_level is None:
+                water_level = int(clean_mode.get("water_level", 1))
             room_mode = {
-                "fan_level": fan_level if fan_level is not None else 1,
+                "fan_level": fan_level,
                 "times": times,
-                "type": mode if mode is not None else "sweep_mop",
-                "water_level": water_level if water_level is not None else 1,
+                "type": mode,
+                "water_level": water_level,
             }
             room_list = [
                 {"room_id": r, "mode": dict(room_mode)} for r in resolved
@@ -370,50 +394,49 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
                     "rooms": room_list,
                 },
             })
+        self.coordinator.start_fast_poll()
         await self.coordinator.async_request_refresh()
+
+    async def async_get_segments(self) -> list[Segment]:
+        """Rooms from the vacuum's map, for mapping to Home Assistant areas."""
+        return [
+            Segment(id=room_id, name=name)
+            for room_id, name in sorted(self.coordinator.rooms.items(), key=lambda r: r[1])
+        ]
+
+    async def async_clean_segments(self, segment_ids: list[str], **kwargs: Any) -> None:
+        """Clean the rooms mapped to the requested areas, in the requested order."""
+        await self.async_clean_rooms(list(segment_ids), force_order=True)
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._async_check_room_changes()
+        super()._handle_coordinator_update()
+
+    @callback
+    def _async_check_room_changes(self) -> None:
+        """Ask the user to remap areas if the vacuum's rooms were added or removed."""
+        if (
+            VacuumEntityFeature.CLEAN_AREA not in self.supported_features
+            or self.registry_entry is None
+            # Rooms restored at startup can be out of date: wait for the vacuum's.
+            or not self.coordinator.rooms_confirmed
+            or not self.coordinator.rooms
+        ):
+            return
+        last_seen = self.last_seen_segments
+        if last_seen is None:
+            return  # The user has not mapped areas yet.
+        previous = tuple(sorted(segment.id for segment in last_seen))
+        if previous == tuple(sorted(self.coordinator.rooms)) or previous == self._segments_issue_for:
+            return
+        self._segments_issue_for = previous
+        self.async_create_segments_issue()
 
     async def async_force_refresh(self) -> None:
         """Force refresh status and room data."""
         await self.coordinator.async_refresh_rooms()
         await self.coordinator.async_refresh()
-
-    async def async_get_last_route(self, max_points: int | None = None) -> ServiceResponse:
-        """Return the points of the last completed route as response data.
-
-        The points stay out of the entity state: a long clean has thousands of them.
-        """
-        if self._is_k10 or self._is_k10_pro:
-            raise HomeAssistantError("get_last_route is only available for the S10")
-        map_data = self.coordinator.map_data
-        if map_data is None:
-            return {"status": "no_map", "points": []}
-        attributes = map_data["attributes"]
-        track = map_data.get("_track")
-        if not attributes.get("route_available") or not track:
-            status = attributes.get("route_status", "unavailable")
-            return {"status": "unavailable" if status == "available" else status, "points": []}
-        if max_points is not None and len(track) > max_points:
-            # Evenly spaced indices; the first and the last point are always kept.
-            last = len(track) - 1
-            selected = [track[round(i * last / (max_points - 1))] for i in range(max_points)]
-        else:
-            selected = track
-        points = [list(point) for point in selected]
-        origin, resolution, grid_height = map_data["_transform"]
-        return {
-            "status": "available",
-            "map_id": attributes["map_id"],
-            "route": dict(attributes.get("last_route") or {}),
-            "frame": {
-                "origin": list(origin),
-                "resolution": resolution,
-                "grid_height": grid_height,
-                "pixels_per_cell": MAP_SCALE,
-            },
-            "fields": list(ROUTE_POINT_FIELDS),
-            "point_count": len(track),
-            "points": points,
-        }
 
     async def _async_clean_k10_rooms(
         self, rooms: list[str], times: int = 1, force_order: bool = True,

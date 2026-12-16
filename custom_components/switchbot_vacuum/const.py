@@ -17,12 +17,15 @@ API_TIMEOUT: Final = 30
 DEVICE_TYPE_S10: Final = "WoSweeperOrigin"
 DEVICE_TYPE_K10: Final = "WoSweeperMini"
 DEVICE_TYPE_K10PRO: Final = "WoSweeperMiniPro"
-SUPPORTED_DEVICE_TYPES: Final = {DEVICE_TYPE_S10, DEVICE_TYPE_K10, DEVICE_TYPE_K10PRO}
+DEVICE_TYPE_K11: Final = "W1113000"
+DEVICE_TYPE_K11PRO: Final = "WoK11PlusPro"
+SUPPORTED_DEVICE_TYPES: Final = {DEVICE_TYPE_S10, DEVICE_TYPE_K10, DEVICE_TYPE_K10PRO, DEVICE_TYPE_K11, DEVICE_TYPE_K11PRO}
 
 DEVICE_TYPE_TO_MODEL: Final = {
     DEVICE_TYPE_S10: "Floor Cleaning Robot S10",
     DEVICE_TYPE_K10: "Mini Robot Vacuum K10+",
     DEVICE_TYPE_K10PRO: "Mini Robot Vacuum K10+ Pro",
+    DEVICE_TYPE_K11: "Mini Robot Vacuum K11+",
 }
 
 # K10+ WorkingStatus values (verified from APK VacuumUtil.smali)
@@ -73,6 +76,12 @@ PROP_ROOM_PLANS: Final = 1038
 PROP_MAP_INFO: Final = 1055
 PROP_CLEAN_MODE: Final = 1053
 PROP_CLEAN_SUMMARY: Final = 1052
+PROP_CONSUMABLES: Final = 1048
+CONSUMABLE_LIFE_HOURS: Final = {
+    "dustStrainer": 150,   # Filter
+    "sideBrush": 150,      # Side brush
+    "rollBrush": 250,      # Main / anti-tangle brush
+}
 PROP_AWS_CREDS: Final = 1130
 PROP_FIRMWARE: Final = 1002
 
@@ -116,6 +125,7 @@ WORK_STATUS_FAULT: Final = 13
 # Codes with known descriptions from APK string analysis; unknown codes logged for discovery.
 ERROR_CODES: Final[dict[int, str]] = {
     0: "none",
+    6: "OK",
     # Low codes — operational status indicators, NOT actual errors
     11: "drying_mop",                 # Base station drying mop (normal operation)
     # sweeperErrorEnd_2000 – 2012: Qihoo 360 SDK error codes
@@ -140,7 +150,7 @@ ERROR_CODES: Final[dict[int, str]] = {
 
 # Status codes in PROP_ERROR_CODE that are NOT actual errors (normal operation).
 # Only codes NOT in this set should trigger the problem binary sensor.
-NON_ERROR_STATUS_CODES: Final = frozenset({0, 11})
+NON_ERROR_STATUS_CODES: Final = frozenset({0, 11, 6})
 
 # Separate operational failure reasons (from APK operateFail* strings)
 # These appear as transient conditions checked before/during commands.
@@ -159,6 +169,9 @@ OPERATIONAL_ERRORS: Final[dict[str, str]] = {
 S3_REGION: Final = "eu-central-1"
 
 # Timings
-UPDATE_INTERVAL_SECONDS: Final = 30
+UPDATE_INTERVAL_SECONDS: Final = 10
 TOKEN_REFRESH_SECONDS: Final = 5400  # 1.5 hours
 ROOM_REFRESH_SECONDS: Final = 86400  # 24 hours
+UPDATE_INTERVAL_CLEANING_SECONDS: Final = 5
+UPDATE_INTERVAL_IDLE_SECONDS: Final = 60
+ACTIVE_WORK_STATUSES: Final = frozenset({4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 19, 23, 25})

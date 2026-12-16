@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
@@ -30,6 +31,11 @@ from .const import (
     DEVICE_TYPE_K10,
     DEVICE_TYPE_K10PRO,
     DOMAIN,
+    K10_WORK_STATUS_CLEANING,
+    K10_WORK_STATUS_CLEANING_2,
+    K10_WORK_STATUS_CLEANING_3,
+    K10_WORK_STATUS_GO_CHARGE,
+    K10_WORK_STATUS_PAUSED,
     K10_WORK_STATUS_STANDBY,
     K10PRO_PROP_AUTO_RESTART,
     K10PRO_PROP_BATTERY,
@@ -53,11 +59,47 @@ from .const import (
     SUPPORTED_DEVICE_TYPES,
     TOKEN_REFRESH_SECONDS,
     UPDATE_INTERVAL_SECONDS,
+    UPDATE_INTERVAL_CLEANING_SECONDS,
+    UPDATE_INTERVAL_IDLE_SECONDS,
+    ACTIVE_WORK_STATUSES,
 )
-from .k10_api import CLEAN_MODES, WONDER, K10Api, K10ProtocolError, room_names
-from .route_data import download_route, render_position
+from .k10_api import (
+    CLEAN_MODES,
+    K10Api,
+    K10MapExpired,
+    K10ProtocolError,
+    botslab_region,
+    room_names,
+)
+from .k10_map import decode_k10_map, parse_pose, parse_track, render_k10_overlay
+from .repairs import async_check_stale_room_sensors
+from .route_data import download_route, render_position, render_live_track
 
 _LOGGER = logging.getLogger(__name__)
+
+# K10+ statuses while the robot moves (poll faster to follow it), and while a
+# task is under way (its cleaning track can still grow).
+K10_MOVING_STATUSES = frozenset({
+    K10_WORK_STATUS_CLEANING, K10_WORK_STATUS_CLEANING_2, K10_WORK_STATUS_CLEANING_3,
+    K10_WORK_STATUS_GO_CHARGE,
+})
+K10_TASK_STATUSES = K10_MOVING_STATUSES | {K10_WORK_STATUS_PAUSED}
+K10_MOVING_UPDATE_SECONDS = 15
+
+
+def k10_map_store(hass: HomeAssistant, entry_id: str) -> Store:
+    """Where the last K10+ map package is kept across restarts."""
+    return Store(hass, 1, f"{DOMAIN}.k10_map.{entry_id}", private=True)
+
+
+def _valid_k10_map_cache(stored: Any) -> dict[str, Any] | None:
+    if (
+        isinstance(stored, dict)
+        and isinstance(stored.get("url"), str)
+        and isinstance(stored.get("map"), dict)
+    ):
+        return {"url": stored["url"], "map": stored["map"]}
+    return None
 
 
 def _restore_rooms(hass: HomeAssistant, entry: ConfigEntry | None) -> dict[str, str]:
@@ -160,8 +202,21 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self._uuid: str = str(uuid.uuid4())
         self._token_expiry: float = 0
         self._rooms: dict[str, str] = _restore_rooms(hass, entry)
+        # Whether self._rooms came from the vacuum since startup, not the cache.
+        self.rooms_confirmed = False
         self.map_data: dict[str, Any] | None = None
         self.map_updated: datetime | None = None
+        # K10+: when the map was last downloaded and rendered, or why that failed.
+        self.map_refreshed_at: datetime | None = None
+        self.k10_last_error: str | None = None
+        self._k10_last_reported_map_package: Any = None
+        # K10+ cleaning path: points drawn so far, and when new ones last arrived.
+        self.path_updated_at: datetime | None = None
+        self.k10_track_error: str | None = None
+        self._k10_path: list[tuple[float, float]] = []
+        self._k10_track_index = 0  # Track points read so far, including invalid ones.
+        self._k10_track_loaded = False  # The whole track was read for this map.
+        self._k10_overlay_drawn: tuple | None = None  # (pose, path length) on the image.
         self._last_route_attempt: float = 0
         self._route_refresh_lock = asyncio.Lock()
         self._map_bucket: str | None = None
@@ -170,12 +225,17 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self._position_received_at: float = 0
         self._position_task: str | None = None
         self._position_index = 0
+        self._live_path: list[tuple[float, float]] = []   # NEU: live gefahrene Bahn
+        self._live_path_task: str | None = None 
+        self._prev_work_status: int | None = None   # NEU: Status des letzten Polls
         self._route_task: asyncio.Task | None = None
         self._map_stopping = False
         self._last_room_refresh: float = 0
         self._last_room_attempt: float | None = None
         self._k10_api: K10Api | None = None
+        self._k10_api_lock = asyncio.Lock()
         self._k10_group_id: str | None = None
+        self._k10_map_store = k10_map_store(hass, entry.entry_id) if entry is not None else None
 
         super().__init__(
             hass,
@@ -402,26 +462,37 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             return items[0]
 
     async def _authorize_k10_api(self, session: aiohttp.ClientSession) -> K10Api:
-        """Resolve the selected device's family and delegated Qihoo session."""
-        await self._ensure_token()
-        if not self._is_k10() or not self.device_mac:
-            raise K10ProtocolError("Select a K10+ device before using K10 room support")
-        if not self._k10_group_id:
-            devices = await self.async_discover_devices()
-            selected = next((d for d in devices if d["device_mac"] == self.device_mac), None)
-            if not selected or not selected.get("group_id"):
-                raise K10ProtocolError("The selected K10+ has no family identifier")
-            self._k10_group_id = selected["group_id"]
-        if self._k10_api is None:
-            self._k10_api = K10Api(
-                self.device_mac, await self._get_product_key(), self._uuid.replace("-", "")
+        """Resolve the selected device's family and delegated Qihoo session.
+
+        Serialized: the status poll and the background room refresh both call
+        this at startup, and must share one authorized client.
+        """
+        async with self._k10_api_lock:
+            await self._ensure_token()
+            if not self._is_k10() or not self.device_mac:
+                raise K10ProtocolError("Select a K10+ device before using K10 room support")
+            if not self._k10_group_id:
+                devices = await self.async_discover_devices()
+                selected = next((d for d in devices if d["device_mac"] == self.device_mac), None)
+                if not selected or not selected.get("group_id"):
+                    raise K10ProtocolError("The selected K10+ has no family identifier")
+                self._k10_group_id = selected["group_id"]
+            if self._k10_api is None:
+                api = K10Api(
+                    self.device_mac, await self._get_product_key(), self._uuid.replace("-", "")
+                )
+                api.map_cache = _valid_k10_map_cache(await self._k10_map_store.async_load())
+                api.on_map_downloaded = self._save_k10_map_cache
+                self._k10_api = api
+            if not self.access_token or not self.wonderlab_endpoint:
+                raise K10ProtocolError("SwitchBot account session is unavailable")
+            await self._k10_api.authorize(
+                session, self.wonderlab_endpoint, self.access_token, self._k10_group_id
             )
-        if not self.access_token or not self.wonderlab_endpoint:
-            raise K10ProtocolError("SwitchBot account session is unavailable")
-        await self._k10_api.authorize(
-            session, self.wonderlab_endpoint, self.access_token, self._k10_group_id
-        )
-        return self._k10_api
+            return self._k10_api
+
+    def _save_k10_map_cache(self, cache: dict[str, Any]) -> None:
+        self._k10_map_store.async_delay_save(lambda: cache, 1)
 
     async def async_clean_k10_rooms(
         self, rooms: list[str], times: int, force_order: bool,
@@ -463,12 +534,40 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 self._rooms = {
                     f"room{room_id}": name for room_id, name in room_names(map_data).items()
                 }
+                if not self._rooms:
+                    # A new map: shown without rooms until it is divided in the app.
+                    _LOGGER.info("The K10+ map has no rooms yet; set them up in the SwitchBot app")
                 self._last_room_refresh = time.time()
-            except (
-                aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, K10ProtocolError
-            ) as exc:
+            except K10MapExpired as exc:
+                # Retrying cannot help; wait for the robot's next upload (the status
+                # poll resets this marker when MapPkgOssInfo changes) or a day.
+                self.k10_last_error = str(exc)
+                self._last_room_refresh = time.time()
+                _LOGGER.warning("K10+ map refresh failed: %s", exc)
+                return
+            except K10ProtocolError as exc:
+                # Protocol errors carry only fixed messages and numeric codes.
+                self.k10_last_error = str(exc)
+                _LOGGER.warning("K10+ map refresh failed: %s", exc)
+                return
+            except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError) as exc:
                 # Network exceptions may contain a signed map URL; log only the type.
+                self.k10_last_error = type(exc).__name__
                 _LOGGER.warning("K10+ map refresh failed (%s)", type(exc).__name__)
+                return
+            self._rooms_refreshed()
+            async_check_stale_room_sensors(self.hass, self.entry, self._rooms)
+            try:
+                self.map_data = await self.hass.async_add_executor_job(decode_k10_map, map_data)
+            except (ValueError, KeyError, TypeError, IndexError) as exc:
+                self.k10_last_error = f"Map could not be rendered ({type(exc).__name__})"
+                _LOGGER.warning("K10+ %s", self.k10_last_error)
+                return
+            self.map_updated = self.map_refreshed_at = datetime.now().astimezone()
+            self.k10_last_error = None
+            # Redraw the path and robot on the new map, re-reading the whole track.
+            self._k10_track_loaded = False
+            self._k10_overlay_drawn = None
             return
         try:
             resp = await self.async_send_action("GetCleanPolicyList")
@@ -510,6 +609,11 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             if room_id.startswith("ROOM_"):
                 rooms[room_id] = name
         return rooms
+
+    def _rooms_refreshed(self) -> None:
+        """Record that the vacuum reported self._rooms, and keep them for restarts."""
+        self.rooms_confirmed = True
+        self._persist_rooms()
 
     def _persist_rooms(self) -> None:
         """Persist discovered rooms through HA's config-entry API."""
@@ -610,10 +714,25 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             finally:
                 self._map_monitor_open = False
 
+    def _reset_route_overlay(self) -> None:
+        """Drop the previous run's finished route so a new task starts on a clean map."""
+        if self.map_data is None:
+            return
+        attrs = {k: v for k, v in self.map_data['attributes'].items()
+                 if k != 'last_route'}
+        attrs['route_available'] = False
+        attrs['route_status'] = 'none'
+        self.map_data = {
+            k: v for k, v in self.map_data.items()
+            if k not in ('_history_rows', '_history_image', '_live_image')
+        } | {'image': self.map_data['_base_image'], 'attributes': attrs}
+
     def _clear_robot_position(self) -> None:
         if self.map_data is not None and self.map_data['attributes'].get('robot_position_available'):
             self.map_data = self.map_data | {
-                'image': self.map_data.get('_history_image', self.map_data['_base_image']),
+                'image': self.map_data.get('_history_image')
+                         or self.map_data.get('_live_image')
+                         or self.map_data['_base_image'],
                 'attributes': self.map_data['attributes'] | {
                     'robot_position_available': False, 'robot_position': None,
                 },
@@ -624,7 +743,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         """Poll only during activity; expire poses when the feed stops advancing."""
         if self.map_data is None or self._map_stopping:
             return
-        active = props.get(PROP_WORK_STATUS) in (5, 7, 8, 9, 15, 19)
+        active = props.get(PROP_WORK_STATUS) in ACTIVE_WORK_STATUSES
         task_info = props.get(1032)
         task_id = task_info.get('taskId') if isinstance(task_info, dict) else None
         map_info = props.get(PROP_MAP_INFO)
@@ -640,6 +759,12 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 self._map_monitor_open = True
             if task_id != self._position_task:
                 self._position_task, self._position_index = task_id, 0
+            # Reset the path only when a run genuinely starts (idle -> active),
+            # never on pause/resume (active -> active keeps the path).
+            if (props.get(PROP_WORK_STATUS) in ACTIVE_WORK_STATUSES
+                    and self._prev_work_status not in ACTIVE_WORK_STATUSES):
+                self._live_path_task, self._live_path = task_id, []
+                self._reset_route_overlay()
             data = await self._async_map_request('task/trackPose', {
                 'taskID': task_id, 'startIndex': self._position_index,
                 'endIndex': self._position_index + 10000,
@@ -648,6 +773,11 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 self._position_index = data['endIndex']
             points = data.get('data')
             if isinstance(points, list) and points:
+                # Collect every valid point into the live path (not just the last).
+                for p in points:
+                    if (isinstance(p, list) and len(p) >= 4
+                            and all(type(v) in (int, float) and math.isfinite(v) for v in p[:4])):
+                        self._live_path.append((p[0], p[1]))
                 pose = points[-1]
                 if not isinstance(pose, list) or len(pose) < 4 or not all(
                     type(v) in (int, float) and math.isfinite(v) for v in pose[:4]
@@ -656,12 +786,15 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 key = (task_id, pose[3])
                 if key != self._position_key:
                     snapshot = self.map_data
-                    rendered = await self.hass.async_add_executor_job(render_position, snapshot, pose)
+                    rendered = await self.hass.async_add_executor_job(
+                        render_live_track, snapshot, pose, self._live_path
+                    )
                     if self.map_data is snapshot:
                         self._position_key = key
                         self._position_received_at = time.time()
                         self.map_data = snapshot | {
                             'image': rendered['image'],
+                            '_live_image': rendered['image'],
                             'attributes': snapshot['attributes'] | {
                                 'robot_position_available': True,
                                 'robot_position': {
@@ -677,6 +810,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             _LOGGER.debug('Position feed unavailable (%s)', type(exc).__name__)
         if time.time() - self._position_received_at >= 60:
             self._clear_robot_position()
+        self._prev_work_status = props.get(PROP_WORK_STATUS)
 
     async def async_get_latest_clean_record(self) -> dict[str, Any] | None:
         """Read the app's completed cleaning reports; never start a task."""
@@ -726,7 +860,6 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                     self.map_data = snapshot | {
                         'image': route['image'], '_history_image': route['image'],
                         '_history_rows': route['_history_rows'],
-                        '_track': route['_track'],
                         'attributes': snapshot['attributes'] | {
                             'route_available': True, 'route_status': 'available',
                             'robot_position_available': False, 'robot_position': None,
@@ -765,7 +898,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         if rooms_from_plans and not isinstance(props.get(PROP_MAP_INFO), dict):
             self._rooms = rooms_from_plans
             self._last_room_refresh = time.time()
-            self._persist_rooms()
+            self._rooms_refreshed()
             _LOGGER.info("Loaded %d rooms from room plans property", len(rooms_from_plans))
             return
 
@@ -799,7 +932,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             rooms = map_data["rooms"]
             self._rooms = rooms
             self._last_room_refresh = time.time()
-            self._persist_rooms()
+            self._rooms_refreshed()
             _LOGGER.info("Loaded %d rooms from map", len(rooms))
             await self.async_refresh_last_route(force=True)
 
@@ -812,7 +945,8 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self._last_room_attempt = now
         try:
             await self.async_refresh_rooms()
-            if self._rooms:
+            # A K10+ map can have no rooms yet; still show its map and clear old rooms.
+            if self._rooms or self._is_k10():
                 self.async_set_updated_data(self.data | {"rooms": self._rooms})
         except Exception as exc:
             _LOGGER.debug("Background room refresh failed (%s)", type(exc).__name__)
@@ -827,6 +961,74 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         if not self.access_token or time.time() >= self._token_expiry:
             await self.async_login()
 
+    async def _async_update_k10_track(self, working_status: int) -> None:
+        """Read the whole track once per map, then only new points during a task."""
+        if self._k10_track_loaded and working_status not in K10_TASK_STATUSES:
+            return
+        start = self._k10_track_index if self._k10_track_loaded else 0
+        try:
+            session = async_get_clientsession(self.hass)
+            points, total = await self._k10_api.get_clean_track(session, start)
+            if total < start:  # A new task restarted the track.
+                start = 0
+                points, total = await self._k10_api.get_clean_track(session, 0)
+        except K10ProtocolError as exc:
+            # If there's an error fetching the track but we're idling, don't try
+            # fetching it again until there's a new map update or a task starts.
+            self._k10_track_loaded = True
+            # Protocol errors carry only fixed messages and numeric codes.
+            self.k10_track_error = str(exc)
+            _LOGGER.debug("K10+ cleaning track unavailable: %s", exc)
+            return
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+            # Network exceptions may contain a URL; record only the type.
+            self.k10_track_error = type(exc).__name__
+            _LOGGER.debug("K10+ cleaning track unavailable (%s)", type(exc).__name__)
+            return
+        self.k10_track_error = None
+        path = (self._k10_path if start else []) + parse_track(points)
+        if path != self._k10_path:
+            self._k10_path = path
+            self.path_updated_at = datetime.now().astimezone()
+        self._k10_track_index = start + len(points)
+        self._k10_track_loaded = True
+
+    async def _async_update_k10_overlay(
+        self, pose: tuple[float, float, float | None] | None
+    ) -> None:
+        """Redraw the path and robot on the map when either has changed."""
+        snapshot, path = self.map_data, self._k10_path
+        drawn = (pose, len(path))
+        if snapshot is None or drawn == self._k10_overlay_drawn:
+            return
+        try:
+            rendered = await self.hass.async_add_executor_job(
+                render_k10_overlay, snapshot, pose, path
+            )
+        except (ValueError, KeyError, TypeError, IndexError) as exc:
+            _LOGGER.debug("K10+ path and position not drawn (%s)", type(exc).__name__)
+            return
+        if self.map_data is not snapshot:
+            return  # A map refresh replaced these pixels meanwhile.
+        now = datetime.now().astimezone()
+        position = None
+        if rendered["pixel"] is not None:
+            position = {
+                "kind": "reported", "received_at": now.isoformat(),
+                "x": pose[0], "y": pose[1], "heading": pose[2], "pixel": rendered["pixel"],
+            }
+        self.map_data = snapshot | {
+            "image": rendered["image"],
+            "attributes": snapshot["attributes"] | {
+                "robot_position_available": position is not None,
+                "robot_position": position,
+                "route_available": bool(rendered["segments"]),
+                "route_points": len(path),
+            },
+        }
+        self.map_updated = now
+        self._k10_overlay_drawn = drawn
+
     async def _async_update_data_k10(self) -> dict[str, Any]:
         """Fetch real-time status data from K10+ via getstatus."""
         status = await self.async_get_k10_status()
@@ -835,7 +1037,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             self.hass.async_create_task(self._background_room_refresh())
 
         properties = {}
-        if self.wonderlab_endpoint and self.wonderlab_endpoint.rstrip("/") == WONDER:
+        if botslab_region(self.wonderlab_endpoint):
             try:
                 session = async_get_clientsession(self.hass)
                 api = await self._authorize_k10_api(session)
@@ -844,6 +1046,23 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, K10ProtocolError
             ) as exc:
                 _LOGGER.debug("K10+ control properties unavailable (%s)", type(exc).__name__)
+        # The robot uploads a new map package after mapping or cleaning; fetch it.
+        package = properties.get("MapPkgOssInfo")
+        if package and self._k10_last_reported_map_package not in (None, package):
+            self._last_room_refresh = 0
+        self._k10_last_reported_map_package = package or self._k10_last_reported_map_package
+
+        working_status = status.get("WorkingStatus", K10_WORK_STATUS_STANDBY)
+        interval = timedelta(seconds=(
+            K10_MOVING_UPDATE_SECONDS if working_status in K10_MOVING_STATUSES
+            else UPDATE_INTERVAL_SECONDS
+        ))
+        if self.update_interval != interval:
+            self.update_interval = interval
+        if properties and self.map_data is not None:
+            await self._async_update_k10_track(working_status)
+            await self._async_update_k10_overlay(parse_pose(properties.get("CurrentLocation")))
+
         mode = next((name for name, value in CLEAN_MODES.items()
                      if value == properties.get("MopModeSwitching")), None)
 
@@ -889,6 +1108,11 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             "rooms": self._rooms,
         }
 
+    def start_fast_poll(self, seconds: float = 60.0) -> None:
+        """After start fast data fetch."""
+        self._fast_poll_until = time.monotonic() + seconds
+        self.update_interval = timedelta(seconds=UPDATE_INTERVAL_CLEANING_SECONDS)
+
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch status data from device."""
         await self._ensure_token()
@@ -902,13 +1126,21 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         if self._is_k10_pro():
             return await self._async_update_data_k10_pro()
 
-        props = await self.async_get_properties(STATUS_PROPS + [1032, PROP_MAP_INFO])
+        props = await self.async_get_properties(STATUS_PROPS + [1032, PROP_MAP_INFO, 1053, 1052, 1048])
         await self.async_refresh_position(props)
+        work_status = props.get(PROP_WORK_STATUS, 1)
+        boosted = time.monotonic() < getattr(self, "_fast_poll_until", 0.0)
+        if work_status in ACTIVE_WORK_STATUSES or boosted:
+            self.update_interval = timedelta(seconds=UPDATE_INTERVAL_CLEANING_SECONDS)
+        else:
+            self.update_interval = timedelta(seconds=UPDATE_INTERVAL_IDLE_SECONDS)
 
         if time.time() - self._last_room_refresh > 86400:
             self.hass.async_create_task(self._background_room_refresh())
 
-        if not self._map_stopping and self.map_data is not None and time.time() - self._last_route_attempt > 60:
+        if (not self._map_stopping and self.map_data is not None
+                and work_status not in ACTIVE_WORK_STATUSES
+                and time.time() - self._last_route_attempt > 60):
             self._last_route_attempt = time.time()
             self._route_task = self.hass.async_create_task(self.async_refresh_last_route())
 
@@ -920,5 +1152,6 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             "clean_mode": props.get(PROP_CLEAN_MODE, {}),
             "clean_summary": props.get(PROP_CLEAN_SUMMARY, {}),
             "firmware": props.get(PROP_FIRMWARE, ""),
+            "consumables": props.get(1048),
             "rooms": self._rooms,
         }

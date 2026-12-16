@@ -12,9 +12,6 @@ from typing import Any
 
 from .map_data import SCALE, _png
 
-# A report with more points than this is rejected.
-ROUTE_MAX_POINTS = 300_000
-
 
 def download_route(creds, bucket, resource, region, map_data, record):
     """Keep SDK loading, SSL, ZIP parsing and rendering outside HA's loop."""
@@ -53,7 +50,7 @@ def render_report(map_data: dict[str, Any], raw: bytes, record: dict[str, Any]) 
         if info.get("uuid") != map_data["attributes"]["map_id"]:
             return {"status": "different_map"}
         points = json.loads(archive.read("track.json"))
-    if not isinstance(points, list) or len(points) > ROUTE_MAX_POINTS:
+    if not isinstance(points, list) or len(points) > 300_000:
         raise ValueError("Invalid track data")
     valid = [
         p
@@ -66,9 +63,8 @@ def render_report(map_data: dict[str, Any], raw: bytes, record: dict[str, Any]) 
         return {"status": "empty"}
     # Field 4 separates continuous paths; field 5 identifies cleaning/movement.
     # Verified against the S10 app's getPathList and PathType definitions.
-    ordered = sorted(valid, key=lambda p: p[3])
     groups = {}
-    for p in ordered:
+    for p in sorted(valid, key=lambda p: p[3]):
         groups.setdefault(p[4], []).append(p)
     width, height = map_data["attributes"]["width"], map_data["attributes"]["height"]
     rows = [bytearray(row) for row in map_data["_render_rows"]]
@@ -106,8 +102,6 @@ def render_report(map_data: dict[str, Any], raw: bytes, record: dict[str, Any]) 
         "status": "available",
         "image": _png(width, height, rows),
         "_history_rows": tuple(bytes(row) for row in rows),
-        # The validated points, in the order they were recorded (field 3).
-        "_track": tuple(tuple(p[:6]) for p in ordered),
         "metadata": {
             "kind": "historical",
             "task_id": record["taskID"],
@@ -145,4 +139,65 @@ def render_position(map_data, pose):
         xx, yy = round(x + math.cos(angle) * i), round(y - math.sin(angle) * i)
         if 0 <= xx < width and 0 <= yy < height:
             rows[yy][xx * 3 : xx * 3 + 3] = bytes((120, 54, 5))
+    return {"image": _png(width, height, rows), "pixel": {"x": round(x, 2), "y": round(y, 2)}}
+
+def render_live_track(map_data, pose, path):
+    """Draw the live cleaning path so far, then the current robot pose on top.
+
+    ``path`` is a list of (world_x, world_y) points collected from the live
+    trackPose feed. The path is drawn in one colour (no segment/type info is
+    available live); the finished, colour-coded route still comes from the
+    cloud report after the task ends.
+    """
+    width, height = map_data["attributes"]["width"], map_data["attributes"]["height"]
+    # Base: the finished route if we already have one, else the bare map.
+    rows = [bytearray(row) for row in map_data.get("_history_rows", map_data["_render_rows"])]
+    origin, resolution, grid_height = map_data["_transform"]
+    ox, oy, yaw = origin
+
+    def pixel(wx, wy):
+        dx, dy = wx - ox, wy - oy
+        return (
+            (dx * math.cos(yaw) + dy * math.sin(yaw)) / resolution * SCALE,
+            (grid_height - 1 - (-dx * math.sin(yaw) + dy * math.cos(yaw)) / resolution) * SCALE,
+        )
+
+    # --- 1) Draw the live path (green line, same colour as cleaning track) ---
+    track_color = bytes((25, 130, 83))
+    for a, b in zip(path, path[1:]):
+        # Skip teleport-like jumps (new map segment, feed gap).
+        if math.hypot(b[0] - a[0], b[1] - a[1]) > 2:
+            continue
+        x0, y0 = pixel(a[0], a[1])
+        x1, y1 = pixel(b[0], b[1])
+        if not (0 <= x0 < width and 0 <= y0 < height and 0 <= x1 < width and 0 <= y1 < height):
+            continue
+        steps = max(1, math.ceil(max(abs(x1 - x0), abs(y1 - y0))))
+        for step in range(steps + 1):
+            x = round(x0 + (x1 - x0) * step / steps)
+            y = round(y0 + (y1 - y0) * step / steps)
+            for xx, yy in ((x, y), (x + 1, y)):
+                if 0 <= xx < width and 0 <= yy < height:
+                    rows[yy][3 * xx : 3 * xx + 3] = track_color
+
+    # --- 2) Draw the robot position on top (same style as render_position) ---
+    dx, dy = pose[0] - ox, pose[1] - oy
+    x = (dx * math.cos(yaw) + dy * math.sin(yaw)) / resolution * SCALE
+    y = (grid_height - 1 - (-dx * math.sin(yaw) + dy * math.cos(yaw)) / resolution) * SCALE
+    if not (0 <= x < width and 0 <= y < height):
+        raise ValueError("Pose outside map")
+    for yy in range(max(0, round(y) - 11), min(height, round(y) + 12)):
+        for xx in range(max(0, round(x) - 11), min(width, round(x) + 12)):
+            distance = math.hypot(xx - x, yy - y)
+            if distance <= 11:
+                rows[yy][xx * 3 : xx * 3 + 3] = bytes(
+                    (235, 126, 24) if distance <= 8 else (255, 255, 255)
+                )
+    # Heading in the map frame; image y increases downwards.
+    angle = pose[2] - yaw
+    for i in range(17):
+        xx, yy = round(x + math.cos(angle) * i), round(y - math.sin(angle) * i)
+        if 0 <= xx < width and 0 <= yy < height:
+            rows[yy][xx * 3 : xx * 3 + 3] = bytes((120, 54, 5))
+
     return {"image": _png(width, height, rows), "pixel": {"x": round(x, 2), "y": round(y, 2)}}
