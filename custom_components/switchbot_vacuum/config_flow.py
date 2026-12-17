@@ -58,6 +58,7 @@ class SwitchBotS10ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 coordinator.entry = type("Entry", (), {"data": user_input})()
                 await coordinator.async_login()
                 discovered = await coordinator.async_discover_devices()
+                _LOGGER.debug("Discovered devices (before filter): %s", discovered)
                 self._devices = [
                     d for d in discovered
                     if d.get("device_type") in SUPPORTED_DEVICE_TYPES
