@@ -17,6 +17,7 @@ from .const import (
     CONF_USERNAME,
     DEVICE_TYPE_S10,
     DOMAIN,
+    SUPPORTED_DEVICE_TYPES,
 )
 from .coordinator import SwitchBotS10Coordinator
 
@@ -56,7 +57,11 @@ class SwitchBotS10ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 coordinator = SwitchBotS10Coordinator(self.hass, None)
                 coordinator.entry = type("Entry", (), {"data": user_input})()
                 await coordinator.async_login()
-                self._devices = await coordinator.async_discover_devices()
+                discovered = await coordinator.async_discover_devices()
+                self._devices = [
+                    d for d in discovered
+                    if d.get("device_type") in SUPPORTED_DEVICE_TYPES
+                ]
             except Exception:
                 _LOGGER.exception("Authentication failed")
                 errors["base"] = "invalid_auth"
