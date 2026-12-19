@@ -140,7 +140,7 @@ async def async_setup_entry(
         {},
         "async_force_refresh",
     )
-
+    
 
 class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuumEntity):
     """SwitchBot Vacuum vacuum entity."""

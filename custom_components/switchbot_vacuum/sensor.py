@@ -108,6 +108,8 @@ async def async_setup_entry(
             SwitchBotConsumableSensor(coordinator, desc)
             for desc in CONSUMABLE_SENSORS
         )
+        entities.append(SwitchBotCleanTypeSensor(coordinator))
+        entities.append(SwitchBotDustCollectionSensor(coordinator))
 
     async_add_entities(entities)
 
@@ -407,3 +409,53 @@ class SwitchBotConsumableSensor(CoordinatorEntity[SwitchBotS10Coordinator], Sens
     def extra_state_attributes(self) -> dict[str, int | None]:
         """Expose the raw working time (seconds) for advanced automations."""
         return {"working_time_seconds": self._working_time()}
+    
+class SwitchBotCleanTypeSensor(CoordinatorEntity[SwitchBotS10Coordinator], SensorEntity):
+    """Current cleaning mode (sweep / mop)."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Cleaning Mode"
+    _attr_icon = "mdi:broom"
+
+    def __init__(self, coordinator: SwitchBotS10Coordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.device_mac}_clean_type"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, coordinator.device_mac)})
+
+    @property
+    def native_value(self) -> str | None:
+        value = self.coordinator.data.get("clean_type")
+        return value.capitalize() if isinstance(value, str) else None
+        
+class SwitchBotDustCollectionSensor(CoordinatorEntity[SwitchBotS10Coordinator], SensorEntity):
+    """Total number of dust collections performed, with a breakdown by source."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Dust Collection Count"
+    _attr_icon = "mdi:delete-empty"
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: SwitchBotS10Coordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.device_mac}_dust_collection_count"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, coordinator.device_mac)})
+
+    def _attrs(self) -> dict:
+        data = self.coordinator.data.get("dust_collection")
+        if isinstance(data, dict) and isinstance(data.get("attributes"), dict):
+            return data["attributes"]
+        return {}
+
+    @property
+    def native_value(self) -> int | None:
+        value = self._attrs().get("dust_collection_times")
+        return value if isinstance(value, int) else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, int]:
+        attrs = self._attrs()
+        return {
+            k: v for k, v in attrs.items()
+            if k != "dust_collection_times" and isinstance(v, int)
+        }

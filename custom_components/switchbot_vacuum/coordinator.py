@@ -1126,7 +1126,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         if self._is_k10_pro():
             return await self._async_update_data_k10_pro()
 
-        props = await self.async_get_properties(STATUS_PROPS + [1032, PROP_MAP_INFO, 1053, 1052, 1048])
+        props = await self.async_get_properties(STATUS_PROPS + [1032, PROP_MAP_INFO, 1053, 1052, 1048, 1064, 1127])
         await self.async_refresh_position(props)
         work_status = props.get(PROP_WORK_STATUS, 1)
         boosted = time.monotonic() < getattr(self, "_fast_poll_until", 0.0)
@@ -1153,5 +1153,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             "clean_summary": props.get(PROP_CLEAN_SUMMARY, {}),
             "firmware": props.get(PROP_FIRMWARE, ""),
             "consumables": props.get(1048),
+            "clean_type": props.get(1064),
+            "dust_collection": props.get(1127),
             "rooms": self._rooms,
         }
