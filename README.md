@@ -86,6 +86,7 @@ Three diagnostic sensors show how much life each consumable has left:
 - **Dustbin Filter Life** (%)
 - **Anti-Tangle Rubber Brush Life** (%) — the main roller brush
 - **Side Brush Life** (%)
+- **Dust Collection Count** — How many times the station collected dust from the vacuum
 
 These let you build automations such as *"notify me when the filter drops below 10 %"*. The percentages are derived from the robot's working-time counters and assume standard part lifespans; they track the SwitchBot app's values closely but may differ slightly.
 
