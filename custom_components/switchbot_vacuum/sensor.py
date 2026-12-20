@@ -1,8 +1,7 @@
-"""Sensor entities for SwitchBot Vacuum rooms."""
+"""Sensor entities for SwitchBot Vacuum."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from homeassistant.components.sensor import (
@@ -13,7 +12,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -85,7 +84,7 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up room sensor entities."""
+    """Set up sensor entities."""
     coordinator: SwitchBotS10Coordinator = hass.data[DOMAIN][entry.entry_id]
     device_type = entry.data.get("device_type", "")
 
@@ -112,27 +111,6 @@ async def async_setup_entry(
         entities.append(SwitchBotDustCollectionSensor(coordinator))
 
     async_add_entities(entities)
-
-    known_room_ids: set[str] = set()
-
-    @callback
-    def _async_add_new_rooms() -> None:
-        """Add sensor entities for newly discovered rooms."""
-        rooms = coordinator.data.get("rooms", {})
-        new_entities = []
-        for room_id, room_name in rooms.items():
-            if room_id not in known_room_ids:
-                known_room_ids.add(room_id)
-                new_entities.append(
-                    SwitchBotRoomSensor(
-                        coordinator, room_id, room_name, on_remove=known_room_ids.discard
-                    )
-                )
-        if new_entities:
-            async_add_entities(new_entities)
-
-    _async_add_new_rooms()
-    # entry.async_on_unload(coordinator.async_add_listener(_async_add_new_rooms))
 
 
 class SwitchBotK10TimestampSensor(CoordinatorEntity[SwitchBotS10Coordinator], SensorEntity):
@@ -202,53 +180,6 @@ class SwitchBotVacuumBattery(CoordinatorEntity[SwitchBotS10Coordinator], SensorE
     def native_value(self) -> int | None:
         """Return the last battery value reported by the coordinator."""
         return self.coordinator.data.get("battery")
-
-
-class SwitchBotRoomSensor(CoordinatorEntity[SwitchBotS10Coordinator], SensorEntity):
-    """Sensor representing a room known to the vacuum.
-
-    Hidden by default: rooms are exposed as vacuum segments for area cleaning,
-    in the vacuum's ``rooms`` attribute and on the map. Enable a sensor to use
-    its ``room_id`` attribute in templates.
-    """
-
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_entity_registry_enabled_default = False
-
-    def __init__(
-        self,
-        coordinator: SwitchBotS10Coordinator,
-        room_id: str,
-        room_name: str,
-        on_remove: Callable[[str], None] | None = None,
-    ) -> None:
-        """Initialize."""
-        super().__init__(coordinator)
-        self._room_id = room_id
-        self._on_remove = on_remove
-        self._attr_unique_id = f"{coordinator.device_mac}_room_{room_id}"
-        self._attr_name = room_name
-        self._attr_icon = "mdi:floor-plan"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, coordinator.device_mac)},
-        )
-
-    @property
-    def native_value(self) -> str:
-        """Return room name (updates if renamed in app)."""
-        rooms = self.coordinator.data.get("rooms", {})
-        return rooms.get(self._room_id, self._room_id)
-
-    @property
-    def extra_state_attributes(self) -> dict[str, str]:
-        """Return room ID as attribute."""
-        return {"room_id": self._room_id}
-
-    async def async_will_remove_from_hass(self) -> None:
-        """Let the platform add this room's sensor again if the room comes back."""
-        await super().async_will_remove_from_hass()
-        if self._on_remove is not None:
-            self._on_remove(self._room_id)
 
 
 class SwitchBotCleanSummarySensor(CoordinatorEntity[SwitchBotS10Coordinator], SensorEntity):
