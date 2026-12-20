@@ -18,10 +18,11 @@ The official SwitchBot Cloud integration for the K11+ provides only basic vacuum
 
 - 🗺️ **Live map with a real-time cleaning path** — watch the robot's position **and** the path it has driven, updating every few seconds while it cleans. The path grows live as the robot moves, survives pauses, and is replaced by the colour-coded final route once the run ends.
 - 🔁 **Cleaning passes (1× / 2×)** — switch between one and two passes directly from Home Assistant, for *clean all* **and** individual rooms.
-- 🧭 **Room cleaning** — start a clean for specific rooms by name or ID, mapped to Home Assistant areas.
+- 🧭 **Room cleaning** — start a clean for specific rooms by name or ID, mapped to Home Assistant areas. Also choose your own order of cleaning the rooms. 
 - ▶️ **Proper pause / resume** — pausing and resuming continues the exact task that was running (a room clean stays a room clean) instead of restarting a whole-house clean.
 - 💨 **Fan speed & cleaning mode** — change suction and mode with instant (optimistic) UI feedback.
 - 🧹 **Maintenance sensors** — remaining life (%) for the **dustbin filter**, the **anti-tangle rubber (main) brush** and the **side brush**, derived from the robot's working-time counters.
+- 🗑️ **Dust collection counter** — how many times the station has emptied the robot.
 - ⚡ **Dynamic polling** — fast updates while cleaning for a smooth map, relaxed updates while docked to keep cloud load and CPU low, with an immediate "start boost" so fast polling kicks in the moment a clean starts.
 - 🔋 Battery, charging state, error reporting and cleaning statistics.
 
@@ -32,6 +33,7 @@ The official SwitchBot Cloud integration for the K11+ provides only basic vacuum
 | Model | Device type | Status |
 |-------|-------------|--------|
 | **K11+** | `W1113000` | ✅ Built & tested in this fork |
+| **K11+ Pro** | `unknown` | 	❌ Not supported yet — doesn't show up during setup. Testers welcome! |
 | S10 | `WoSweeperOrigin` | ⚠️ Inherited from upstream, not tested here |
 | K10+ | `WoSweeperMini` | ⚠️ Inherited from upstream, not tested here |
 | K10+ Pro | `WoSweeperMiniPro` | ⚠️ Inherited from upstream, not tested here |
@@ -48,7 +50,7 @@ The official SwitchBot Cloud integration for the K11+ provides only basic vacuum
 
 ## Installation (via HACS)
 
-1. In Home Assistant, open **HACS**.
+1. In Home Assistant, open **HACS** (or Marketplace).
 2. Click the three-dot menu (top right) → **Custom repositories**.
 3. Paste this repository's URL and choose category **Integration**:
    ```
@@ -91,14 +93,16 @@ Three diagnostic sensors show how much life each consumable has left:
 
 These let you build automations such as *"notify me when the filter drops below 10 %"*. The percentages are derived from the robot's working-time counters and assume standard part lifespans; they track the SwitchBot app's values closely but may differ slightly.
 
+The dust bag in the station can't be tracked: the robot doesn't report a usage value for it.
+
 ---
 
 ## Notes & known quirks
 
 - **Error code 6 is normal.** On the K11+, the raw error property sits at a constant `6` even when everything is fine. The integration treats this as *OK*, so you will **not** see a false "Problem" state.
-- **Room sensors** from upstream are disabled on the K11+ (they rely on data the K11+ reports differently). Room cleaning itself works via the room-cleaning service and Home Assistant areas.
+- **Room sensors** were removed (they caused "Error adding entity" errors at every startup). Rooms are still available as vacuum segments for area cleaning, in the vacuum's rooms attribute and on the map. Leftover room entities from older versions can be deleted under **Settings → Devices & Services → Entities**.
 - **Rooms assigned in another integration** (e.g. the official SwitchBot Cloud) don't conflict — this integration reads the room layout from the same cloud map.
-- **Auto-empty / dust collection** is not yet exposed as a control; it's on the roadmap.
+- **Auto-empty / dust collection** can't be started from Home Assistant yet: the command the app uses hasn't been identified so far. It's on the roadmap.
 - **The map must be set as active** ("in use") in the SwitchBot app.
   If no map is active, the integration can't load rooms, and
   area/room cleaning won't work (you'll see "No map resource
@@ -108,17 +112,26 @@ These let you build automations such as *"notify me when the filter drops below 
 
 ## Cloud polling intervals
 
-By default the integration polls every **5 seconds while cleaning** and every **60 seconds while docked**. This keeps the map smooth during a run without hammering the cloud the rest of the time. These defaults are tested and safe for continuous use.
+By default the integration polls every **5 seconds while cleaning** and every **60 seconds while docked**. This keeps the map smooth during a run without hammering the cloud the rest of the time, and has worked reliably in daily use. SwitchBot doesn't document request limits for these APIs, so faster polling is at your own risk.
 
 *(User-configurable intervals via an options flow are planned.)*
 
 ---
 
+## Troubleshooting & reporting issues
+To get detailed logs, add this to your configuration.yaml and restart Home Assistant:
+
+>logger:
+>  logs:
+>    custom_components.switchbot_vacuum: debug
+Then open an issue with the relevant log lines, your vacuum model and your Home Assistant version.
+>⚠️ Please don't post full raw property dumps from the cloud: some properties contain sensitive data such as your Wi-Fi password.
+
 ## Roadmap
 
 - Auto-empty (dust collection) as a button entity
 - Configurable polling intervals (options flow)
-- Proper filtering so the integration doesn't offer unsupported models
+- K11+ Pro support (needs testers)
 - More features
 
 ---
