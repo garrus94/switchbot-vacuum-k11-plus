@@ -121,10 +121,14 @@ By default the integration polls every **5 seconds while cleaning** and every **
 ## Troubleshooting & reporting issues
 To get detailed logs, add this to your configuration.yaml and restart Home Assistant:
 
->logger:
->  logs:
->    custom_components.switchbot_vacuum: debug
+```yaml
+logger:
+  logs:
+    custom_components.switchbot_vacuum: debug
+```
 Then open an issue with the relevant log lines, your vacuum model and your Home Assistant version.
+
+
 >⚠️ Please don't post full raw property dumps from the cloud: some properties contain sensitive data such as your Wi-Fi password.
 
 ## Roadmap
