@@ -4,7 +4,7 @@ Full Home Assistant support for the **SwitchBot Mini Robot Vacuum K11+**, includ
 
 This is a fork of [`cgfm/switchbot-vacuum`](https://github.com/cgfm/switchbot-vacuum) that adds the K11+ (`device_type` `W1113000`) and a set of features built specifically for it.
 
-> **Why a separate fork?** The K11+ does not run on SwitchBot's own cloud but on the Qihoo 360 / Botslab cloud, and reports a device type and status codes that existing integrations don't recognize. This fork handles those correctly, and adds live-map rendering and maintenance data that the standard integrations don't expose.
+> **Why a separate fork?** The K11+ reports a device type and status codes that the upstream integration doesn't recognize. This fork handles those correctly, and adds live-map rendering, maintenance data and controls that the standard integrations don't expose.
 
 ![SwitchBot K11+ device page in Home Assistant, showing controls, sensors and maintenance diagnostics](images/device-overview.png)
 
@@ -12,6 +12,7 @@ This is a fork of [`cgfm/switchbot-vacuum`](https://github.com/cgfm/switchbot-va
 
 ## Why this exists
 The official SwitchBot Cloud integration for the K11+ provides only basic vacuum controls. This custom integration uses internal cloud APIs, reverse-engineered from the mobile app, to add many features from the app (see Features). 
+> ⚠️ These APIs are unofficial and undocumented. A SwitchBot app or cloud update can break the integration without notice.
 
 ## Features
 
