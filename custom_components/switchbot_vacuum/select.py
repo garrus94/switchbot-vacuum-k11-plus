@@ -9,7 +9,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CMD_CHANGE_MODE, DEVICE_TYPE_K10, DEVICE_TYPE_K11, DOMAIN, PROP_CLEAN_MODE
+from .const import CMD_CHANGE_MODE, DEVICE_TYPE_K10, DOMAIN, K11_FAMILY, PROP_CLEAN_MODE
 from .coordinator import SwitchBotS10Coordinator
 from .k10_api import botslab_region
 
@@ -23,7 +23,7 @@ async def async_setup_entry(
         
     ):
         async_add_entities([SwitchBotCleaningMode(coordinator)])
-    if entry.data.get("device_type") == DEVICE_TYPE_K11:
+    if entry.data.get("device_type") in K11_FAMILY:
         async_add_entities([SwitchBotCleanTimes(coordinator)])
 
 

@@ -18,14 +18,17 @@ DEVICE_TYPE_S10: Final = "WoSweeperOrigin"
 DEVICE_TYPE_K10: Final = "WoSweeperMini"
 DEVICE_TYPE_K10PRO: Final = "WoSweeperMiniPro"
 DEVICE_TYPE_K11: Final = "W1113000"
-DEVICE_TYPE_K11PRO: Final = "WoK11PlusPro"
+DEVICE_TYPE_K11PRO: Final = "W1126000" # reported by a K11+ Pro owner (v1.0.6 discovery log)
 SUPPORTED_DEVICE_TYPES: Final = {DEVICE_TYPE_S10, DEVICE_TYPE_K10, DEVICE_TYPE_K10PRO, DEVICE_TYPE_K11, DEVICE_TYPE_K11PRO}
+# Models handled like the K11+ (consumables, cleaning mode, dust collection, 1x/2x passes)
+K11_FAMILY: Final = frozenset({DEVICE_TYPE_K11, DEVICE_TYPE_K11PRO})
 
 DEVICE_TYPE_TO_MODEL: Final = {
     DEVICE_TYPE_S10: "Floor Cleaning Robot S10",
     DEVICE_TYPE_K10: "Mini Robot Vacuum K10+",
     DEVICE_TYPE_K10PRO: "Mini Robot Vacuum K10+ Pro",
     DEVICE_TYPE_K11: "Mini Robot Vacuum K11+",
+    DEVICE_TYPE_K11PRO: "Mini Robot Vacuum K11+ Pro",
 }
 
 # K10+ WorkingStatus values (verified from APK VacuumUtil.smali)

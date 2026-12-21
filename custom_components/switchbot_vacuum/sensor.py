@@ -21,7 +21,7 @@ from .const import (
     CONSUMABLE_LIFE_HOURS,
     DEVICE_TYPE_K10,
     DEVICE_TYPE_K10PRO,
-    DEVICE_TYPE_K11,
+    K11_FAMILY,
     DOMAIN,
     ERROR_CODES,
     WORK_STATUS_FAULT,
@@ -102,7 +102,7 @@ async def async_setup_entry(
     if device_type == DEVICE_TYPE_K10:
         entities += [SwitchBotMapRefreshSensor(coordinator), SwitchBotPathUpdateSensor(coordinator)]
 
-    if device_type == DEVICE_TYPE_K11:
+    if device_type in K11_FAMILY:
         entities.extend(
             SwitchBotConsumableSensor(coordinator, desc)
             for desc in CONSUMABLE_SENSORS
