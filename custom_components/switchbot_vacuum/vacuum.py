@@ -337,19 +337,19 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         force_order: bool = True,
     ) -> None:
         """Clean specific rooms. Accepts room IDs or names."""
-        clean_mode = (
-            await self.coordinator.async_get_properties([PROP_CLEAN_MODE])
-        ).get(PROP_CLEAN_MODE) or {}
-        if times is None:
-            times = int(clean_mode.get("times", 1))
         if self._is_k10:
             if water_level is not None or mode not in (None, "sweep", "mop"):
                 raise HomeAssistantError(
                     "K10+ supports sweep or mop and fan_level 1–4; "
                     "water_level and simultaneous sweep_mop are not supported"
                 )
-            await self._async_clean_k10_rooms(rooms, times, force_order, mode, fan_level)
+            await self._async_clean_k10_rooms(rooms, times or 1, force_order, mode, fan_level)
             return
+        clean_mode = (
+            await self.coordinator.async_get_properties([PROP_CLEAN_MODE])
+        ).get(PROP_CLEAN_MODE) or {}
+        if times is None:
+            times = int(clean_mode.get("times", 1))
         room_map = self.coordinator.data.get("rooms", {})
         name_to_id = {v: k for k, v in room_map.items()}
 

@@ -58,7 +58,6 @@ class SwitchBotS10ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 coordinator.entry = type("Entry", (), {"data": user_input})()
                 await coordinator.async_login()
                 discovered = await coordinator.async_discover_devices()
-                _LOGGER.debug("Discovered devices (before filter): %s", discovered)
                 self._devices = [
                     d for d in discovered
                     if d.get("device_type") in SUPPORTED_DEVICE_TYPES
@@ -67,11 +66,29 @@ class SwitchBotS10ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Authentication failed")
                 errors["base"] = "invalid_auth"
             else:
+                if not self._devices and coordinator.unsupported_device_types:
+                    return self.async_abort(
+                        reason="no_supported_devices",
+                        description_placeholders={
+                            "types": coordinator.unsupported_device_types
+                        },
+                    )
                 if not self._devices:
                     errors["base"] = "no_devices"
                 elif len(self._devices) == 1:
                     device = self._devices[0]
                     await self.async_set_unique_id(device["device_mac"])
+                    if coordinator.unsupported_device_types and any(
+                        entry.unique_id == device["device_mac"]
+                        for entry in self._async_current_entries(include_ignore=False)
+                    ):
+                        # Tell owners of a second, unsupported model which types we saw.
+                        return self.async_abort(
+                            reason="already_configured_with_types",
+                            description_placeholders={
+                                "types": coordinator.unsupported_device_types
+                            },
+                        )
                     self._abort_if_unique_id_configured()
                     return self.async_create_entry(
                         title=device["device_name"],

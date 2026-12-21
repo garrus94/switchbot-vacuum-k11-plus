@@ -199,6 +199,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self.device_mac: str | None = None
         self.device_name: str | None = None
         self.user_id: str | None = None
+        self.unsupported_device_types: str = ""
         self._uuid: str = str(uuid.uuid4())
         self._token_expiry: float = 0
         self._rooms: dict[str, str] = _restore_rooms(hass, entry)
@@ -332,19 +333,44 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 timeout=aiohttp.ClientTimeout(total=API_TIMEOUT),
             ) as resp:
                 data = await resp.json()
-                devices = []
-                for device in data.get("body", {}).get("Items", []):
-                    device_type = device.get("device_detail", {}).get("device_type")
-                    if device_type in SUPPORTED_DEVICE_TYPES:
-                        devices.append({
-                            "device_mac": device["device_mac"],
-                            "device_name": device.get("device_name", "SwitchBot Vacuum"),
-                            "device_type": device_type,
-                            "product_key": device.get("product_key", ""),
-                            "user_id": device.get("userID"),
-                            "group_id": device.get("groupID"),
-                        })
-                return devices
+        body = data.get("body") if isinstance(data, dict) else None
+        items = body.get("Items") if isinstance(body, dict) else None
+        devices = []
+        unsupported: dict[str, int] = {}
+        for device in items if isinstance(items, list) else []:
+            if not isinstance(device, dict):
+                continue
+            detail = device.get("device_detail")
+            device_type = detail.get("device_type") if isinstance(detail, dict) else None
+            if device_type in SUPPORTED_DEVICE_TYPES:
+                devices.append({
+                    "device_mac": device["device_mac"],
+                    "device_name": device.get("device_name", "SwitchBot Vacuum"),
+                    "device_type": device_type,
+                    "product_key": device.get("product_key", ""),
+                    "user_id": device.get("userID"),
+                    "group_id": device.get("groupID"),
+                })
+            else:
+                key = str(device_type or "unknown")
+                unsupported[key] = unsupported.get(key, 0) + 1
+        # Only device types are reported (no names or MACs), so users can share them.
+        self.unsupported_device_types = ", ".join(
+            f"{t} ({n}x)" if n > 1 else t for t, n in sorted(unsupported.items())
+        )
+        if not devices:
+            _LOGGER.warning(
+                "No supported vacuum found. Device types in this account: %s. "
+                "Cloud response sections: %s",
+                self.unsupported_device_types or "none",
+                sorted(body) if isinstance(body, dict) else type(body).__name__,
+            )
+        else:
+            _LOGGER.debug(
+                "Supported vacuums: %s; other device types: %s",
+                [d["device_type"] for d in devices], self.unsupported_device_types or "none",
+            )
+        return devices
 
     def set_device(self, device_mac: str, device_name: str, user_id: str | None = None) -> None:
         """Set the target device after config flow discovery."""
