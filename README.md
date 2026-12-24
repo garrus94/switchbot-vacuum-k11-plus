@@ -33,7 +33,7 @@ The official SwitchBot Cloud integration for the K11+ provides only basic vacuum
 | Model | Device type | Status |
 |-------|-------------|--------|
 | **K11+** | `W1113000` | ✅ Built & tested in this fork |
-| **K11+ Pro** | `unknown` | 	❌ Not supported yet — doesn't show up during setup. Testers welcome! |
+| **K11+ Pro** | `W1126000` | ⚠️ Prototype support added. Testers welcome! |
 | S10 | `WoSweeperOrigin` | ⚠️ Inherited from upstream, not tested here |
 | K10+ | `WoSweeperMini` | ⚠️ Inherited from upstream, not tested here |
 | K10+ Pro | `WoSweeperMiniPro` | ⚠️ Inherited from upstream, not tested here |
@@ -141,8 +141,8 @@ Then open an issue with the relevant log lines, your vacuum model and your Home 
 ---
 
 ## Credits & License
-- MIT — see [LICENSE](LICENSE). Based on [cgfm/switchbot-vacuum](https://github.com/cgfm/switchbot-vacuum) (MIT). — thanks to the original author.
-- K11+ support (device type `W1113000`), live cleaning-path rendering, maintenance sensors, pause/resume fix, cleaning-pass selector and dynamic polling added in this fork.
+- MIT — see [LICENSE](LICENSE). Based on [cgfm/switchbot-vacuum](https://github.com/cgfm/switchbot-vacuum) (MIT) — thanks to the original author.
+- Added in this fork: K11+ support (`W1113000`), K11+ Pro support (`W1126000`, in testing), live cleaning-path rendering, maintenance, cleaning mode and dust collection sensors, pause/resume fix, cleaning-pass selector, device filtering and dynamic polling.
 
 ## Disclaimer
 
