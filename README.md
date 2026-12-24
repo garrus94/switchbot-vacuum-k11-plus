@@ -143,7 +143,8 @@ Then open an issue with the relevant log lines, your vacuum model and your Home 
 ## Credits & License
 - MIT — see [LICENSE](LICENSE). Based on [cgfm/switchbot-vacuum](https://github.com/cgfm/switchbot-vacuum) (MIT) — thanks to the original author.
 - Added in this fork: K11+ support (`W1113000`), K11+ Pro support (`W1126000`, in testing), live cleaning-path rendering, maintenance, cleaning mode and dust collection sensors, pause/resume fix, cleaning-pass selector, device filtering and dynamic polling.
-
+- Thanks to [ultrathew](https://community.home-assistant.io/u/ultrathew) for testing and reporting the K11+ Pro, which made K11+ Pro prototype support possible.
+  
 ## Disclaimer
 
 This is an unofficial, community-built integration and is not affiliated with or endorsed by SwitchBot. Use at your own risk. Developed through hands-on testing and reverse-engineering on a real K11+, with AI assistance for coding.
