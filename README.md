@@ -141,9 +141,7 @@ Then open an issue with the relevant log lines, your vacuum model and your Home 
 ---
 
 ## Credits & License
-
-- Built on top of [`cgfm/switchbot-vacuum`](https://github.com/cgfm/switchbot-vacuum) — thanks to the original author.
-- MIT — see [LICENSE](LICENSE). Based on [cgfm/switchbot-vacuum](https://github.com/cgfm/switchbot-vacuum) (MIT).
+- MIT — see [LICENSE](LICENSE). Based on [cgfm/switchbot-vacuum](https://github.com/cgfm/switchbot-vacuum) (MIT). — thanks to the original author.
 - K11+ support (device type `W1113000`), live cleaning-path rendering, maintenance sensors, pause/resume fix, cleaning-pass selector and dynamic polling added in this fork.
 
 ## Disclaimer
