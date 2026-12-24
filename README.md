@@ -135,7 +135,7 @@ Then open an issue with the relevant log lines, your vacuum model and your Home 
 
 - Auto-empty (dust collection) as a button entity
 - Configurable polling intervals (options flow)
-- K11+ Pro support (needs testers)
+- Full K11+ Pro support (needs testers)
 - More features
 
 ---
