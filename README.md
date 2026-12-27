@@ -56,7 +56,7 @@ The official SwitchBot Cloud integration for the K11+ and K11+ Pro provides only
    ```
    https://github.com/garrus94/switchbot-vacuum-k11-plus
    ```
-4. Click **Add**, then find **SwitchBot Vacuum** in the list and install it.
+4. Click **Add**, then find **SwitchBot Vacuum K11+/K11+ Pro** in the list and install it.
 5. **Restart Home Assistant.**
 
 ---
@@ -99,7 +99,7 @@ The dust bag in the station can't be tracked: the robot doesn't report a usage v
 
 ## Notes & known quirks
 
-- **Error code 6 and 11 are normal.** Depending on the unit, the K11+ and K11+ Pro report a constant `6` or `11` as their raw error value even when everything is fine. The integration treats both as *OK*, so you will **not** see a false "Problem" state.
+- **Error codes 6 and 11 are normal.** Depending on the unit, the K11+ and K11+ Pro report a constant `6` or `11` as their raw error value even when everything is fine. The integration treats both as *OK*, so you will **not** see a false "Problem" state.
 - **Room sensors** were removed (they caused "Error adding entity" errors at every startup). Rooms are still available as vacuum segments for area cleaning, in the vacuum's rooms attribute and on the map. Leftover room entities from older versions can be deleted under **Settings → Devices & Services → Entities**.
 - **Rooms assigned in another integration** (e.g. the official SwitchBot Cloud) don't conflict — this integration reads the room layout from the same cloud map.
 - **Auto-empty / dust collection** can't be started from Home Assistant yet: the command the app uses hasn't been identified so far. It's on the roadmap.
