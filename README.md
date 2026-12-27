@@ -1,17 +1,17 @@
-# SwitchBot K11+ — Home Assistant Integration
+# SwitchBot K11+ / K11+ Pro — Home Assistant Integration
 
-Full Home Assistant support for the **SwitchBot Mini Robot Vacuum K11+**, including the **live map with a real-time, growing cleaning path** — something no other integration currently provides for this model.
+Full Home Assistant support for the **SwitchBot Mini Robot Vacuum K11+ and K11+ Pro**, including the **live map with a real-time, growing cleaning path** — something no other integration currently provides for this model.
 
-This is a fork of [`cgfm/switchbot-vacuum`](https://github.com/cgfm/switchbot-vacuum) that adds the K11+ (`device_type` `W1113000`) and a set of features built specifically for it.
+This is a fork of [`cgfm/switchbot-vacuum`](https://github.com/cgfm/switchbot-vacuum) that adds the K11+ (`device_type` `W1113000`), the K11+ Pro (`device_type` `W1126000`)  and a set of features built specifically for them.
 
-> **Why a separate fork?** The K11+ reports a device type and status codes that the upstream integration doesn't recognize. This fork handles those correctly, and adds live-map rendering, maintenance data and controls that the standard integrations don't expose.
+> **Why a separate fork?** The K11+ and K11+ Pro report a device type and status codes that the upstream integration doesn't recognize. This fork handles those correctly, and adds live-map rendering, maintenance data and controls that the standard integrations don't expose.
 
 ![SwitchBot K11+ device page in Home Assistant, showing controls, sensors and maintenance diagnostics](images/device-overview.png)
 
 ---
 
 ## Why this exists
-The official SwitchBot Cloud integration for the K11+ provides only basic vacuum controls. This custom integration uses internal cloud APIs, reverse-engineered from the mobile app, to add many features from the app (see Features). 
+The official SwitchBot Cloud integration for the K11+ and K11+ pro provides only basic vacuum controls. This custom integration uses internal cloud APIs, reverse-engineered from the mobile app, to add many features from the app (see Features). 
 > ⚠️ These APIs are unofficial and undocumented. A SwitchBot app or cloud update can break the integration without notice.
 
 ## Features
@@ -44,7 +44,7 @@ The official SwitchBot Cloud integration for the K11+ provides only basic vacuum
 
 - Home Assistant (recent version)
 - [HACS](https://hacs.xyz/) installed
-- A SwitchBot account with your K11+ already set up in the SwitchBot app
+- A SwitchBot account with your K11+/K11+ Pro already set up in the SwitchBot app
 
 ---
 
@@ -66,7 +66,7 @@ The official SwitchBot Cloud integration for the K11+ provides only basic vacuum
 1. Go to **Settings → Devices & Services → Add Integration**.
 2. Search for **SwitchBot Vacuum**.
 3. Enter the **email and password** of your SwitchBot account.
-4. If you have more than one vacuum on the account, pick the K11+ from the list.
+4. If you have more than one vacuum on the account, pick the K11+/K11+ Pro from the list.
 
 Your vacuum, its entities and the live map will appear as a new device.
 
@@ -146,4 +146,4 @@ Then open an issue with the relevant log lines, your vacuum model and your Home 
   
 ## Disclaimer
 
-This is an unofficial, community-built integration and is not affiliated with or endorsed by SwitchBot. Use at your own risk. Developed through hands-on testing and reverse-engineering on a real K11+, with AI assistance for coding.
+This is an unofficial, community-built integration and is not affiliated with or endorsed by SwitchBot. Use at your own risk. Developed through hands-on testing and reverse-engineering on a real K11+ and community support from K11+ Pro users, with AI assistance for coding.
