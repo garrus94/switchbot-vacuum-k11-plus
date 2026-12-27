@@ -24,6 +24,7 @@ from .const import (
     K11_FAMILY,
     DOMAIN,
     ERROR_CODES,
+    NON_ERROR_STATUS_CODES,
     WORK_STATUS_FAULT,
 )
 
@@ -225,6 +226,12 @@ class SwitchBotVacuumError(CoordinatorEntity[SwitchBotS10Coordinator], SensorEnt
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.device_mac)},
         )
+        # K11+ / K11+ Pro report 6 or 11 while everything is fine (11 is
+        # "drying_mop" only on the S10, which has a mop-washing station).
+        self._k11_family = coordinator.entry.data.get("device_type") in K11_FAMILY
+
+    def _is_k11_ok(self, error_code: int) -> bool:
+        return self._k11_family and error_code in NON_ERROR_STATUS_CODES
 
     @property
     def native_value(self) -> str:
@@ -233,17 +240,20 @@ class SwitchBotVacuumError(CoordinatorEntity[SwitchBotS10Coordinator], SensorEnt
         work_status = self.coordinator.data.get("work_status", 0)
         if error_code == 0 and work_status == WORK_STATUS_FAULT:
             return "fault"
+        if self._is_k11_ok(error_code):
+            return "OK"
         return _resolve_error(error_code)
 
     @property
     def extra_state_attributes(self) -> dict[str, str | int]:
         """Return raw error code for advanced automations."""
         error_code = self.coordinator.data.get("error_code", 0)
+        description = "OK" if self._is_k11_ok(error_code) else ERROR_CODES.get(
+            error_code, f"Unknown error {error_code}"
+        )
         return {
             "error_code": error_code,
-            "error_description": ERROR_CODES.get(
-                error_code, f"Unknown error {error_code}"
-            ),
+            "error_description": description,
             "work_status": self.coordinator.data.get("work_status", 0),
         }
 
@@ -356,7 +366,12 @@ class SwitchBotCleanTypeSensor(CoordinatorEntity[SwitchBotS10Coordinator], Senso
     @property
     def native_value(self) -> str | None:
         value = self.coordinator.data.get("clean_type")
-        return value.capitalize() if isinstance(value, str) else None
+        if not isinstance(value, str) or not value:
+            # The K11+ Pro leaves property 1064 empty; the cleaning settings
+            # (property 1053) contain the mode as well.
+            mode = self.coordinator.data.get("clean_mode")
+            value = mode.get("type") if isinstance(mode, dict) else None
+        return value.capitalize() if isinstance(value, str) and value else None
         
 class SwitchBotDustCollectionSensor(CoordinatorEntity[SwitchBotS10Coordinator], SensorEntity):
     """Total number of dust collections performed, with a breakdown by source."""
