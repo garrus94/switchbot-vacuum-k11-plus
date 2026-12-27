@@ -33,7 +33,7 @@ The official SwitchBot Cloud integration for the K11+ provides only basic vacuum
 | Model | Device type | Status |
 |-------|-------------|--------|
 | **K11+** | `W1113000` | ✅ Built & tested in this fork |
-| **K11+ Pro** | `W1126000` | ⚠️ Prototype support added. Testers welcome! |
+| **K11+ Pro** | `W1126000` | ✅ Tested by the community |
 | S10 | `WoSweeperOrigin` | ⚠️ Inherited from upstream, not tested here |
 | K10+ | `WoSweeperMini` | ⚠️ Inherited from upstream, not tested here |
 | K10+ Pro | `WoSweeperMiniPro` | ⚠️ Inherited from upstream, not tested here |
@@ -99,7 +99,7 @@ The dust bag in the station can't be tracked: the robot doesn't report a usage v
 
 ## Notes & known quirks
 
-- **Error code 6 is normal.** On the K11+, the raw error property sits at a constant `6` even when everything is fine. The integration treats this as *OK*, so you will **not** see a false "Problem" state.
+- **Error code 6 and 11 are normal (depending on the robot type).** On the K11+, the raw error property sits at a constant `6` (K11+ Pro -> `11`) even when everything is fine. The integration treats this as *OK*, so you will **not** see a false "Problem" state.
 - **Room sensors** were removed (they caused "Error adding entity" errors at every startup). Rooms are still available as vacuum segments for area cleaning, in the vacuum's rooms attribute and on the map. Leftover room entities from older versions can be deleted under **Settings → Devices & Services → Entities**.
 - **Rooms assigned in another integration** (e.g. the official SwitchBot Cloud) don't conflict — this integration reads the room layout from the same cloud map.
 - **Auto-empty / dust collection** can't be started from Home Assistant yet: the command the app uses hasn't been identified so far. It's on the roadmap.
@@ -135,7 +135,6 @@ Then open an issue with the relevant log lines, your vacuum model and your Home 
 
 - Auto-empty (dust collection) as a button entity
 - Configurable polling intervals (options flow)
-- Full K11+ Pro support (needs testers)
 - More features
 
 ---
