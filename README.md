@@ -1,17 +1,17 @@
 # SwitchBot K11+ / K11+ Pro — Home Assistant Integration
 
-Full Home Assistant support for the **SwitchBot Mini Robot Vacuum K11+ and K11+ Pro**, including the **live map with a real-time, growing cleaning path** — something no other integration currently provides for this model.
+Full Home Assistant support for the **SwitchBot Mini Robot Vacuum K11+ and K11+ Pro**, including the **live map with a real-time, growing cleaning path** — something no other integration currently provides for these models.
 
-This is a fork of [`cgfm/switchbot-vacuum`](https://github.com/cgfm/switchbot-vacuum) that adds the K11+ (`device_type` `W1113000`), the K11+ Pro (`device_type` `W1126000`)  and a set of features built specifically for them.
+This is a fork of [`cgfm/switchbot-vacuum`](https://github.com/cgfm/switchbot-vacuum) that adds the K11+ (`device_type` `W1113000`), the K11+ Pro (`device_type` `W1126000`) and a set of features built specifically for them.
 
-> **Why a separate fork?** The K11+ and K11+ Pro report a device type and status codes that the upstream integration doesn't recognize. This fork handles those correctly, and adds live-map rendering, maintenance data and controls that the standard integrations don't expose.
+> **Why a separate fork?** The K11+ and K11+ Pro report device types and status codes that the upstream integration doesn't recognize. This fork handles those correctly, and adds live-map rendering, maintenance data and controls that the standard integrations don't expose.
 
 ![SwitchBot K11+ device page in Home Assistant, showing controls, sensors and maintenance diagnostics](images/device-overview.png)
 
 ---
 
 ## Why this exists
-The official SwitchBot Cloud integration for the K11+ and K11+ pro provides only basic vacuum controls. This custom integration uses internal cloud APIs, reverse-engineered from the mobile app, to add many features from the app (see Features). 
+The official SwitchBot Cloud integration for the K11+ and K11+ Pro provides only basic vacuum controls. This custom integration uses internal cloud APIs, reverse-engineered from the mobile app, to add many features from the app (see Features). 
 > ⚠️ These APIs are unofficial and undocumented. A SwitchBot app or cloud update can break the integration without notice.
 
 ## Features
@@ -99,7 +99,7 @@ The dust bag in the station can't be tracked: the robot doesn't report a usage v
 
 ## Notes & known quirks
 
-- **Error code 6 and 11 are normal (depending on the robot type).** On the K11+, the raw error property sits at a constant `6` (K11+ Pro -> `11`) even when everything is fine. The integration treats this as *OK*, so you will **not** see a false "Problem" state.
+- **Error code 6 and 11 are normal (depending on the robot type).** Depending on the unit, the K11+ and K11+ Pro report a constant `6` or `11` as their raw error value even when everything is fine. The integration treats both as *OK*, so you will **not** see a false "Problem" state.
 - **Room sensors** were removed (they caused "Error adding entity" errors at every startup). Rooms are still available as vacuum segments for area cleaning, in the vacuum's rooms attribute and on the map. Leftover room entities from older versions can be deleted under **Settings → Devices & Services → Entities**.
 - **Rooms assigned in another integration** (e.g. the official SwitchBot Cloud) don't conflict — this integration reads the room layout from the same cloud map.
 - **Auto-empty / dust collection** can't be started from Home Assistant yet: the command the app uses hasn't been identified so far. It's on the roadmap.
@@ -141,8 +141,8 @@ Then open an issue with the relevant log lines, your vacuum model and your Home 
 
 ## Credits & License
 - MIT — see [LICENSE](LICENSE). Based on [cgfm/switchbot-vacuum](https://github.com/cgfm/switchbot-vacuum) (MIT) — thanks to the original author.
-- Added in this fork: K11+ support (`W1113000`), K11+ Pro support (`W1126000`, in testing), live cleaning-path rendering, maintenance, cleaning mode and dust collection sensors, pause/resume fix, cleaning-pass selector, device filtering and dynamic polling.
-- Thanks to [ultrathew](https://community.home-assistant.io/u/ultrathew) for testing and reporting the K11+ Pro, which made K11+ Pro prototype support possible.
+- Added in this fork: K11+ support (`W1113000`), K11+ Pro support (`W1126000`), live cleaning-path rendering, maintenance, cleaning mode and dust collection sensors, pause/resume fix, cleaning-pass selector, device filtering and dynamic polling.
+- Thanks to [ultrathew](https://community.home-assistant.io/u/ultrathew) for testing and reporting the K11+ Pro, which made K11+ Pro support possible.
   
 ## Disclaimer
 
